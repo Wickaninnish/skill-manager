@@ -1,0 +1,52 @@
+[tool.poetry]
+name = "skill-manager"
+version = "0.1.0"
+description = "AI Agent 技能管理模块 — 多格式适配 + 反馈驱动进化 + 智能遗忘"
+authors = ["Skill Manager Team"]
+readme = "README.md"
+packages = [{include = "skill_manager", from = "src"}]
+
+[tool.poetry.dependencies]
+python = "^3.11"
+pydantic = ">=2.0"
+typer = ">=0.15"
+rich = ">=13.0"
+pyyaml = ">=6.0"
+python-dotenv = ">=1.0"
+sentence-transformers = {version = ">=3.0", optional = true}
+dspy-ai = {version = ">=2.0", optional = true}
+streamlit = {version = ">=1.49", optional = true}
+pandas = {version = ">=2.0", optional = true}
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0"
+ruff = "^0.3"
+mypy = "^1.8"
+
+[tool.poetry.scripts]
+skill-manager = "skill_manager.__main__:app"
+
+[tool.poetry.extras]
+sbert = ["sentence-transformers"]
+dspy = ["dspy-ai"]
+gui = ["streamlit", "pandas"]
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
