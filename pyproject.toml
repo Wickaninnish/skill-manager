@@ -1,35 +1,24 @@
 [tool.poetry]
 name = "skill-manager"
-version = "0.1.0"
-description = "AI Agent 技能管理模块 — 多格式适配 + 反馈驱动进化 + 智能遗忘"
+version = "0.2.1"
+description = "Skill Manager · 本地技能库与多平台桌面管理器"
 authors = ["Skill Manager Team"]
 readme = "README.md"
 packages = [{include = "skill_manager", from = "src"}]
 
 [tool.poetry.dependencies]
-python = "^3.11"
-pydantic = ">=2.0"
-typer = ">=0.15"
-rich = ">=13.0"
+python = ">=3.11,<3.15"
 pyyaml = ">=6.0"
-python-dotenv = ">=1.0"
-sentence-transformers = {version = ">=3.0", optional = true}
-dspy-ai = {version = ">=2.0", optional = true}
-streamlit = {version = ">=1.49", optional = true}
-pandas = {version = ">=2.0", optional = true}
+PySide6-Essentials = ">=6.7,<6.11"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.0"
-ruff = "^0.3"
-mypy = "^1.8"
+pytest = ">=8,<10"
+ruff = ">=0.3"
+pyinstaller = ">=6.16,<7"
 
 [tool.poetry.scripts]
-skill-manager = "skill_manager.__main__:app"
-
-[tool.poetry.extras]
-sbert = ["sentence-transformers"]
-dspy = ["dspy-ai"]
-gui = ["streamlit", "pandas"]
+skill-manager = "skill_manager.desktop.app:main"
+skill-manager-desktop = "skill_manager.desktop.app:main"
 
 [build-system]
 requires = ["poetry-core"]
@@ -43,10 +32,6 @@ target-version = "py311"
 select = ["E", "F", "I", "W"]
 ignore = ["E501"]
 
-[tool.mypy]
-python_version = "3.11"
-strict = true
-ignore_missing_imports = true
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]

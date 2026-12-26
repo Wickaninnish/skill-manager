@@ -1,0 +1,197 @@
+"""Read complete skill packages without rewriting the author's files."""
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import os
+import re
+import shutil
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+MAX_BYTES = 128 * 1024 * 1024
+MAX_FILES = 6000
+
+
+class LibraryError(ValueError):
+    """Operation rejected before it would overwrite an unexpected file."""
+
+
+def key_for(*parts: str) -> str:
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:24]
+
+
+def linked(path: Path) -> bool:
+    # is_symlink() alone misses NTFS junctions.
+    return path.is_symlink() or (
+        path.exists()
+        and bool(getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    )
+
+
+def component(value: str) -> str:
+    if (
+        not value
+        or value in {".", ".."}
+        or value != value.rstrip(" .")
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', value)
+        or re.fullmatch(r"(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?", value, re.I)
+        or value.casefold() == ".git"
+    ):
+        raise LibraryError(f"不支持的文件名 {value!r}")
+    return value
+
+
+@dataclass(frozen=True)
+class Package:
+    name: str
+    description: str
+    version: str
+    slug: str
+    digest: str
+
+
+def plugin_path(folder: Path) -> Path | None:
+    """Path below a plugins/cache directory, including marketplace and release."""
+    for base in folder.parents:
+        if base.name.casefold() == "cache" and base.parent.name.casefold() == "plugins":
+            return folder.relative_to(base)
+    return None
+
+
+def metadata(folder: Path, *, plugin_preview: bool = False) -> tuple[str, str, str]:
+    doc = folder / "SKILL.md"
+    if doc.stat().st_size > 1024 * 1024:
+        raise LibraryError("SKILL.md 超过 1 MB")
+    raw = doc.read_text(encoding="utf-8-sig")
+    head = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", raw, re.S)
+    if not head:
+        # Only cached plugin documentation can use this read-only fallback.
+        # A malformed YAML header must still surface as a scan error.
+        if plugin_preview and re.match(r"\A#\s+\S", raw.lstrip()):
+            lines = raw.strip().splitlines()
+            desc = next((s.strip() for s in lines[1:] if s.strip()), "")
+            return folder.name, desc[:400], ""
+        raise LibraryError("缺少 YAML 文件头")
+    try:
+        fields = yaml.safe_load(head[1])
+    except (yaml.YAMLError, RecursionError) as exc:
+        raise LibraryError("无法解析 YAML 文件头") from exc
+    if not isinstance(fields, dict):
+        raise LibraryError("无效的 SKILL.md")
+    name = fields.get("name", folder.name)
+    desc = fields.get("description", "")
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or any(c in name for c in "/\\")
+        or len(name) > 160
+        or any(ord(c) < 32 for c in name)
+        or not isinstance(desc, str)
+    ):
+        raise LibraryError("名称或描述无效")
+    nested = fields.get("metadata")
+    version = fields.get("version", nested.get("version", "") if isinstance(nested, dict) else "")
+    if isinstance(version, bool) or not isinstance(version, (str, int, float)):
+        version = ""
+    return name.strip(), " ".join(desc.split()), " ".join(str(version).split())
+
+
+def files(folder: Path, *, source: bool = False) -> list[Path]:
+    if linked(folder) or not folder.is_dir():
+        raise LibraryError(f"只支持普通技能目录 {folder}")
+    result = []
+    total = 0
+
+    def fail(exc: OSError) -> None:
+        raise exc
+
+    for base, dirs, names in os.walk(folder, onerror=fail):
+        if source and ".git" in dirs:
+            dirs.remove(".git")
+        for name in dirs + names:
+            child = Path(base) / component(name)
+            if linked(child):
+                raise LibraryError(f"包含链接，只可查看 {child}")
+            result.append(child.relative_to(folder))
+            if len(result) > MAX_FILES:
+                raise LibraryError("单个技能超过 6000 项")
+            if child.is_dir():
+                continue
+            if not child.is_file():
+                raise LibraryError(f"不支持的文件 {child}")
+            if name.lower() == "skill.md" and child.parent != folder:
+                raise LibraryError(f"包内嵌套其他技能，请分别安装 {child}")
+            total += child.stat().st_size
+            if total > MAX_BYTES:
+                raise LibraryError("单个技能超过 128 MB")
+    return sorted(result, key=lambda p: p.as_posix())
+
+
+def digest(folder: Path, *, source: bool = False) -> str:
+    h = hashlib.sha256()
+    for rel in files(folder, source=source):
+        h.update(rel.as_posix().encode() + b"\0")
+        if (folder / rel).is_dir():
+            h.update(b"D")
+            continue
+        h.update(b"F")
+        with (folder / rel).open("rb") as stream:
+            h.update(hashlib.file_digest(stream, "sha256").digest())
+    return h.hexdigest()
+
+
+def inspect(folder: Path, *, source: bool = False, plugin_preview: bool = False) -> Package:
+    signature = digest(folder, source=source)
+    name, desc, version = metadata(folder, plugin_preview=plugin_preview)
+    slug = re.sub(r"[^\w.-]+", "-", name.lower()).strip(".-")
+    return Package(name, desc, version, component(slug), signature)
+
+
+def copy_package(src: Path, dst: Path, expected: str, *, source: bool = False) -> None:
+    dst.mkdir()
+    for rel in files(src, source=source):
+        if (src / rel).is_dir():
+            (dst / rel).mkdir(exist_ok=True)
+            continue
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src / rel, dst / rel, follow_symlinks=False)
+    if digest(dst) != expected or digest(src, source=source) != expected:
+        raise LibraryError("来源在复制期间发生变化，请刷新重试")
+
+
+def difference(old: Path, new: Path) -> str:
+    """Bounded, text-only preview, including scripts and references."""
+    a = {p for p in files(old) if (old / p).is_file()}
+    b = {p for p in files(new, source=True) if (new / p).is_file()}
+    sections = []
+    for rel in sorted(a | b, key=lambda p: (p.name != "SKILL.md", p.as_posix())):
+        left = (old / rel).read_bytes() if rel in a else None
+        right = (new / rel).read_bytes() if rel in b else None
+        if left == right:
+            continue
+        action = "新增" if left is None else "移除" if right is None else "修改"
+        sections.append(f"{action}  {rel.as_posix()}")
+        if len(left or b"") + len(right or b"") > 80_000:
+            sections.append("（大文件，省略内容）")
+        else:
+            try:
+                changes = difflib.unified_diff(
+                    (left or b"").decode().splitlines(),
+                    (right or b"").decode().splitlines(),
+                    "当前版本",
+                    "候选版本",
+                    lineterm="",
+                    n=2,
+                )
+                sections.extend(changes)
+            except UnicodeDecodeError:
+                sections.append("（二进制文件）")
+        if sum(map(len, sections)) >= 64_000:
+            sections.append("… 差异过长，已截断预览")
+            break
+    return "\n".join(sections) or "文件内容一致，请检查目录结构或换行格式"

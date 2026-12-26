@@ -1,49 +1,23 @@
-# Python
+# Python and local tooling
 __pycache__/
 *.py[cod]
 *.egg-info/
-dist/
-build/
-
-# Virtual environments
 .venv/
 venv/
-
-# IDE
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .idea/
 .vscode/
 .qoder/
-
-# Environment
-.env
-
-# Data
-data/skills/*
-!data/skills/.gitkeep
-
-# OS
 .DS_Store
 Thumbs.db
 
-# Cache
-*.mtime_cache
-.pytest_cache/
-
-# Generated runtime data
-data/similarity/
-data/usage/*
-!data/usage/.gitkeep
-data/forgetting/*
-!data/forgetting/.gitkeep
-data/versions/*
-!data/versions/.gitkeep
-data/daemon.log
-data/.trigger_*
-data/managed_roots.json
-data/managed_skill_state.json
-data/managed_sources.json
-
-# Local migration/scratch artifacts
-fix.py
-tail.txt
-tail_fixed.txt
+# Local settings, libraries and build artifacts
+.env
+.env.*
+/data/
+library.db
+library.db-*
+/build/
+/dist/
