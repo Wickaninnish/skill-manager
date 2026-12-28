@@ -1,67 +1,100 @@
-# Skill Manager 2.2.0
+<h1 align="center"><img src="docs/images/logo.png" width="36" height="36" align="absmiddle" alt=""> Skill Manager</h1>
 
-在 Windows 桌面上管理不同 Agent 的 `SKILL.md` 技能，查清同名来源、核对启用结果，从 Codex 项目工作中提炼改进。验证过的技能可以交给团队评测、审批和按版本安装。个人技能库和项目学习记录保留在本机，只有主动提交的技能包和发布信息会进入团队服务。日常管理、学习和团队评测无需模型 API Key。
+<p align="center">
+  <strong>集中管理 <code>SKILL.md</code>，排查同名技能冲突</strong><br>
+  Codex · Claude Code · OpenCode · Qoder
+</p>
 
-## 启动
+<p align="center">
+  <a href="https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip"><strong>↓ 下载 Windows x64 便携版 · v2.2.0</strong></a><br>
+  <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0">更新说明</a>
+  &nbsp; · &nbsp; <a href="docs/desktop.md">使用手册</a>
+  &nbsp; · &nbsp; <a href="docs/team.md">团队部署</a>
+</p>
 
-**Windows 便携版**　完整解压后双击 `SkillManager.exe`，保留同级 `_internal`、`SkillManagerHook` 和 `SkillManagerTeam` 目录。第一次打开仍从「我的技能」开始。
+![我的技能汇总两个目录中的 data-analysis，右侧列出缺失的引用文件和可供补齐的副本](docs/images/library.png)
 
-**从源码运行**　在 Python 3.11–3.14 的虚拟环境中，进入项目根目录执行以下命令。
+<p align="center"><sub>Windows 版 2.2.0 实机截图，均使用演示数据。</sub></p>
+
+## 下载与启动
+
+1. 下载 [Windows x64 便携包](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip)，完整解压到新目录。无需安装 Python。升级前请从托盘退出旧版并[备份本地数据](docs/desktop.md#资料与恢复)。
+2. 打开 `SkillManager` 文件夹，双击 **`SkillManager.exe`**。保留同级的 `_internal`、`SkillManagerHook` 和 `SkillManagerTeam` 文件夹。
+3. 在「我的技能」查看自动识别的技能。若项目里的技能没有出现，点左下角「平台目录 → 扫描项目」选择项目文件夹。
+
+<details>
+<summary>核对下载文件的 SHA-256</summary>
+
+在下载目录打开 PowerShell，运行下方命令，将结果与 [SHA-256 校验文件](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip.sha256) 中的摘要对照。
+
+```powershell
+Get-FileHash .\SkillManager-2.2.0-UI-unified-windows-x64.zip -Algorithm SHA256
+```
+
+</details>
+
+## 日常管理
+
+Skill Manager 在 Windows 上识别 Codex、Claude Code、OpenCode 和 Qoder 的[技能目录](docs/desktop.md#平台目录)，也支持自定义目录。项目启用状态、CLI 启动方案和任务复盘面向 Codex。
+
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 找到分散在不同目录的技能 | 在「我的技能」按 `Ctrl+K` 搜索，组合筛选平台、来源和状态。双击同名技能可对照版本、位置和内容指纹。 |
+| 安装、更新或分发 | 从文件夹、ZIP、公开 GitHub 仓库或 HTTPS Git 仓库预览内容，选定要同步的目录。也可以只存入本地仓库。 |
+| 为不同项目选用不同副本 | 在「CLI 启动方案」按来源选择继承、启用或停用。设置只影响按方案启动的独立 Codex CLI，已有会话和全局配置保持不变。 |
+| 验证或撤销变更 | 在「技能体检 → 变更验证」复查修复结果。在「操作历史」按名称或路径找回记录，核对影响范围后恢复。 |
+
+## 技能体检
+
+**两份技能版本号相同，为什么还会冲突？** 图中的两份 `data-analysis` 都标为 `2.3.1`，但其中一份缺少 `references/checklist.md`。体检会列出冲突的来源、引用位置和可能影响。
+
+点「比较来源」核对差异。若只想启用其中一份，可在技能库点「只用这份」预览启动方案。若要修复缺失文件，可在「可批量补齐」逐项预览，确认后再写入。[查看体检与修复说明](docs/desktop.md#技能体检)
+
+![技能体检筛选已启用的技能，展示两个同名来源的冲突证据和比较入口](docs/images/health.png)
+
+## 技能表现与 Codex 复盘
+
+**哪些技能在任务中用过？** 选好项目，在「能力进化」点击「读取历史」，按来源查看读取或执行证据。图中有 4 轮任务读取了 `code-review`，其中 3 轮通过人工验收，1 轮需要返工。
+
+点「核对任务」查看具体记录，或点「发起复盘」审阅改进建议。可以编辑草案、预览差异，再决定是否采用。之后在「改进历史」对照前后表现，必要时撤回。[查看项目学习与复盘说明](docs/desktop.md#能力进化)
+
+![技能表现按来源汇总使用轮次和人工验收结果，右侧可以核对任务或发起复盘](docs/images/performance.png)
+
+## 团队评测与版本发布
+
+**先试一轮审批。** 打开「团队技能 → 体验示例团队」，无需账号即可切换四种角色。图中「代码交接」有一项检查未通过，「交付检查」还需要人工验收。演练在临时目录中进行，关闭后清除。
+
+正式团队可以在局域网共享技能。发布者选择要提交的技能包，审批者核对文件差异与评测结果，成员按需安装或切换已批准的版本。提交人不能审批自己的版本。[组建团队与邀请成员](docs/team.md#在局域网组建团队)
+
+![团队演练中的待审批列表，展示自动检查未通过与待人工验收两种状态](docs/images/team-review.png)
+
+## 数据与权限
+
+- **常规体检和项目核对**在本机运行，无需模型 API Key。后台学习和自动复盘默认关闭，按项目分别开启。
+- **手动复盘**可先核对待发送内容。模型复盘需要已登录 ChatGPT 的本机 Codex CLI，可能消耗账户额度。
+- **团队网络服务**默认关闭。加入团队不会自动上传个人技能库、项目经验或会话历史。提交版本前可预览包内文件。
+
+## 从源码运行
+
+在 Windows 的 Python 3.11–3.14 虚拟环境中，进入仓库根目录后运行以下命令。
 
 ```powershell
 python -m pip install -e .
 skill-manager
 ```
 
-`skill-manager desktop`、`skill-manager-desktop`、`python -m skill_manager` 和 `python -m skill_manager.desktop` 均可启动同一桌面应用。运行 `skill-manager --help` 查看选项。
+<details>
+<summary>常用启动参数、测试与打包</summary>
 
-## 团队技能
+| 命令 | 用途 |
+| --- | --- |
+| `skill-manager --team-demo` | 用临时数据体验团队协作 |
+| `skill-manager --team` | 直接进入团队技能 |
+| `skill-manager --project . --evolution` | 查看当前项目的改进建议 |
+| `skill-manager --project . --skill-performance YYYY-MM-DD` | 按任务完成日期查看技能表现 |
+| `skill-manager --help` | 查看全部启动选项 |
 
-**在办公室组建团队**。选一台在线电脑，在「团队技能 → 创建团队」创建并保存管理员令牌。点「局域网共享」选择成员可访问的网卡，开启后进入「成员与权限 → 邀请成员」。成员在自己的电脑上点「加入团队」，粘贴私密邀请，向管理员核对主机指纹后确认。无需配置外部账号、命令行或系统证书。仅退出登录仍会共享，退出程序后需手动重开。
-
-点「团队技能 → 体验示例团队」或运行 `skill-manager --team-demo`。无需账号即可切换四种角色，核对交付检查的新旧版本、记录人工验收结果、批准后安装。演练在临时目录运行，关闭即清除。
-
-- **发布者**从个人库选择一份技能，预览包内目录与文件，写明团队版本号、变更与验证方法。
-- **审批者**查看文件差异、自动评测结果，按场景登记人工验收。提交人不能批准或验收自己的版本。
-- **使用者**查看已发布版本、按本机状态筛选，预览变更后安装或切换历史版。团队下架不会删除个人副本。
-- **管理员**管理成员、令牌、当前版与审计记录。可在单机试点，也可以用随包的独立服务做跨电脑协作。
-
-`skill-manager --team` 直接打开团队入口。默认不启动网络服务。使用方式、HTTPS 部署、令牌恢复和备份见[团队使用与部署](docs/team.md)。本版按单个团队授予角色，暂未集成企业身份目录。
-
-## 使用
-
-- **我的技能**展示个人目录、项目来源与本地仓库。后台本机检查优先列出需要处理的技能。单击可查看依据、比较来源、预览补齐或为启动方案选择一份同名来源。
-- **当前项目**按普通 Codex 清单显示当前可见的技能，包括尚未登记的只读来源。「查看项目问题」聚焦普通清单中已启用且有警告或严重问题的技能。
-- **同名多份**按名称合并展示。双击一行，对照各份来源、版本、内容指纹和文件位置。涉及同步或卸载时先选定具体来源。
-- **已启用**按所选项目的 Codex 本地清单核对。插件缓存单独展示，无法确认的来源标为“未核实”。启用状态只说明当前可用性。
-- **安装与更新**支持文件夹、ZIP、公开 GitHub 或 HTTPS Git 仓库。可先预览差异，再手动同步至目标目录。操作历史支持撤销与恢复。
-- **CLI 启动方案**按项目和来源选择继承、启用或停用。「只用这份」会保存唯一启用要求。每次核对、保存或启动时，检查所有同名来源，确认仅所选路径启用。规则只适用于「按方案启动 CLI」打开的独立 Codex CLI，桌面端、已有会话与全局配置不变。
-- **同步与分发**将已选安装目标的异常与可选的新位置分开。只装到一个平台或只放入仓库都不会产生额外待办。
-- **技能体检**按当前项目的启用状态和检查证据排序。同名副本的成对证据合并展示，选中后可逐对比较。每项说明排序依据、可能影响、检查证据和下一步。未核实线索单列。常规扫描不调用模型，主动确认 Codex 复核可能消耗账户额度。
-- **批量处理**可忽略或恢复所选提示。在「可批量补齐」勾选明确缺失、主文件一致且来源唯一的文档和资源。确认前可逐个预览，同一批操作可整体恢复。
-- **变更验证**逐个核对补齐文件的指纹、技能包与原问题，另外显示项目启用状态。选中修复记录后可重新验证并导出，保留之前的结果。
-
-## 能力进化 · Codex
-
-从「我的技能 → 查看技能表现」可直接定位同一来源，点「核对任务」逐轮检查证据。升级后在原项目重新「读取历史」一次即可补查旧记录，已有人工反馈保留。使用 `skill-manager --project . --evolution` 打开当前项目的建议，或用 `skill-manager --project . --skill-performance YYYY-MM-DD` 按完成日期查看表现。
-
-1. 选中一个项目，在「能力进化」点击「读取历史」。在「任务记录」查看每轮工作的技能使用证据，标记「验收通过」或「需返工」。后台学习须按项目开启。
-2. 在「改进建议」核对跨会话的相似任务、长会话中反复出现的明确要求和检查流程，选择保存项目经验、推荐技能、优化已有技能或新建技能。写入前可修改草案、查看差异和影响范围，采用后可从「改进历史」跟踪表现并撤销。
-3. 先用「试匹配」检查新任务会收到什么建议。需要自动提示时，再从「接入提示」预览并安装项目 Hook，在 Codex 中审阅并信任。已有配置会保留。
-
-在「改进建议」或「技能表现」选择「发起复盘」，核对待发内容。在「Codex 复盘」可随时查看判断、引用任务、原文与拟改内容。点「审阅改动」后还能编辑或取消，最终确认才会写入。需要自行处理时可从草案「复制材料」。
-
-打开「改进历史」，在「验收用例」登记实测结果，在「验证效果」对照采纳前后任务。点击「撤回改进」先预览恢复范围。使用记录、用例结论、人工任务反馈分别保存。
-
-后台学习只用本地规则。自动复盘需另行授权，按项目每天最多 1 至 3 次，只在可确认空闲时尝试。两项默认关闭。模型复盘仅接受已登录 ChatGPT 的本机 CLI，发送前检查普通额度，不回退到 API Key。手动可单次授权并行。复盘消耗 Codex 额度，预检不能锁定账户最终费用。数据范围、脱敏限制及移除方式详见[桌面使用说明](docs/desktop.md#能力进化)。
-
-查看 [2.2.0 开发计划](docs/plan-2.2.0.md)与[本版验收](docs/release-2.2.0.md)。了解[产品定位与原则](PRODUCT.md)、[桌面使用说明](docs/desktop.md)、[第四阶段验收](docs/release-2.0.0.md)与[1.1.0 真实项目回放](docs/release-1.1.0.md)。开发者可参考[第二阶段计划](docs/phase-two.md)、[第三阶段计划](docs/phase-three.md)、[第四阶段计划](docs/phase-four.md)和[代码结构与验证](docs/architecture.md)。
-
-异常中断后，请先按[恢复说明](docs/desktop.md#中断后的检查)核对目标和暂存文件，保留原件。避免同时用不同版本修改同一仓库。
-
-## 测试与打包
-
-在已安装项目的虚拟环境中运行以下命令。自检使用临时目录，不接触个人技能库。
+`skill-manager desktop`、`skill-manager-desktop`、`python -m skill_manager` 和 `python -m skill_manager.desktop` 均可启动桌面应用。
 
 ```powershell
 python -m pip install -e . pytest ruff pyinstaller
@@ -72,4 +105,8 @@ skill-manager-team --self-check
 python scripts/build_desktop.py
 ```
 
-构建脚本在 Windows 下生成 `dist/SkillManager-<版本>/SkillManager/` 和对应的 ZIP。Git 仓库只保存源码、测试、文档及打包脚本。
+自检使用临时目录。构建脚本在 `dist/` 下生成 Windows 便携目录和 ZIP。
+
+</details>
+
+[产品定位](PRODUCT.md) · [代码结构与验证](docs/architecture.md) · [中断恢复](docs/desktop.md#中断后的检查) · [版本记录](https://github.com/Wickaninnish/skill-manager/releases)
