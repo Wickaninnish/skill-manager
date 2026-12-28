@@ -8,7 +8,7 @@ import os
 import re
 import shutil
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import yaml
@@ -26,11 +26,18 @@ def key_for(*parts: str) -> str:
 
 
 def linked(path: Path) -> bool:
-    # is_symlink() alone misses NTFS junctions.
-    return path.is_symlink() or (
-        path.exists()
-        and bool(getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    # A dangling NTFS junction is neither exists() nor is_symlink().
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
     )
+
+
+def transaction_folder(name: str) -> bool:
+    return name.casefold().startswith((".sm-old-", ".sm-new-"))
 
 
 def component(value: str) -> str:
@@ -39,7 +46,11 @@ def component(value: str) -> str:
         or value in {".", ".."}
         or value != value.rstrip(" .")
         or re.search(r'[<>:"/\\|?*\x00-\x1f]', value)
-        or re.fullmatch(r"(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?", value, re.I)
+        or re.fullmatch(
+            r"(CON|CONIN\$|CONOUT\$|PRN|AUX|NUL|(?:COM|LPT)[\d¹²³]) *(\..*)?",
+            value,
+            re.I,
+        )
         or value.casefold() == ".git"
     ):
         raise LibraryError(f"不支持的文件名 {value!r}")
@@ -63,7 +74,9 @@ def plugin_path(folder: Path) -> Path | None:
     return None
 
 
-def metadata(folder: Path, *, plugin_preview: bool = False) -> tuple[str, str, str]:
+def metadata(
+    folder: Path, *, plugin_preview: bool = False, require_name: bool = False
+) -> tuple[str, str, str]:
     doc = folder / "SKILL.md"
     if doc.stat().st_size > 1024 * 1024:
         raise LibraryError("SKILL.md 超过 1 MB")
@@ -83,7 +96,7 @@ def metadata(folder: Path, *, plugin_preview: bool = False) -> tuple[str, str, s
         raise LibraryError("无法解析 YAML 文件头") from exc
     if not isinstance(fields, dict):
         raise LibraryError("无效的 SKILL.md")
-    name = fields.get("name", folder.name)
+    name = fields.get("name", "" if require_name else folder.name)
     desc = fields.get("description", "")
     if (
         not isinstance(name, str)
@@ -150,6 +163,19 @@ def inspect(folder: Path, *, source: bool = False, plugin_preview: bool = False)
     name, desc, version = metadata(folder, plugin_preview=plugin_preview)
     slug = re.sub(r"[^\w.-]+", "-", name.lower()).strip(".-")
     return Package(name, desc, version, component(slug), signature)
+
+
+def inspect_copy(folder: Path, expected: Package, *, warehouse=False) -> tuple[Package, str]:
+    """Keep repository metadata separate from evidence about an unverified copy."""
+    try:
+        if linked(folder) or folder.resolve() != folder:
+            raise LibraryError("技能路径包含链接，跳过内容检查")
+        actual = inspect(folder)
+        if actual.digest == expected.digest:
+            return expected, ""
+        return actual, "仓库快照与登记指纹不符" if warehouse else "本地修改"
+    except (ValueError, OSError, RuntimeError) as exc:
+        return replace(expected, digest="", version="", description=""), str(exc)
 
 
 def copy_package(src: Path, dst: Path, expected: str, *, source: bool = False) -> None:

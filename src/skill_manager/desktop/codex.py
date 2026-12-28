@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from skill_manager import __version__
 from skill_manager.library.availability import Snapshot
+from skill_manager.library.projects import overrides
 
 
 def find_codex() -> Path | None:
@@ -56,8 +57,9 @@ class CodexProbe(QObject):
             self.process.kill()
             self.process.waitForFinished(1000)
 
-    def request(self, project: Path):
+    def request(self, project: Path, rules: dict[Path, bool] | None = None):
         self.stop()
+        args = overrides(rules or {})
         self.project = project
         self.binary = find_codex()
         if not self.binary:
@@ -65,7 +67,7 @@ class CodexProbe(QObject):
             return
         self.waiting = 1
         self.timer.start(15000)
-        self.process.start(str(self.binary), ["app-server"])
+        self.process.start(str(self.binary), ["app-server", *args])
 
     def send(self, method, params, request_id=None):
         packet = {"method": method, "params": params}

@@ -42,6 +42,25 @@ def test_activation_by_project_and_path(tmp_path):
         Snapshot.parse(result, tmp_path)
 
 
+def test_name_uses_list_or_manifest_never_just_the_folder(tmp_path):
+    alias, folder, unknown = [tmp_path / p for p in ("alias", "v2", "weekly")]
+    data = listing(tmp_path, (alias, True), (folder, False), (unknown, True))
+    data["data"][1]["skills"][0]["name"] = "WEEKLY"
+    for p, header in [(folder, "name: weekly"), (unknown, "description: no identity")]:
+        p.mkdir()
+        (p / "SKILL.md").write_text(f"---\n{header}\n---\n", encoding="utf8")
+    snap = Snapshot.parse(data, tmp_path)
+    assert snap.named("Weekly") == {alias, folder}
+    assert unknown not in snap.names
+    skills = data["data"][1]["skills"]
+    skills.append({**skills[0], "name": "another"})
+    with pytest.raises(ValueError):
+        Snapshot.parse(data, tmp_path)
+    skills[-1] = {**skills[0], "enabled": False}
+    with pytest.raises(ValueError):
+        Snapshot.parse(data, tmp_path)
+
+
 def test_only_confirmed_older_versions_are_historical(tmp_path):
     root = tmp_path / ".codex/plugins/cache/store"
     new = root / "plugin/1.10.0/skills/feature"

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterable
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .packages import (
@@ -13,13 +13,24 @@ from .packages import (
     Package,
     difference,
     inspect,
+    inspect_copy,
     key_for,
     linked,
     metadata,
     plugin_path,
+    transaction_folder,
 )
 from .sources import Candidate, Catalog
 from .storage import Store, change, destination, protected, signature
+
+
+def effective_undos(events: Iterable[dict]) -> set[int]:
+    """A reversed undo no longer cancels its target, even in a longer chain."""
+    cancelled: set[int] = set()
+    for event in sorted(events, key=lambda e: e["id"], reverse=True):
+        if event["id"] not in cancelled and event.get("undo") is not None:
+            cancelled.add(event["undo"])
+    return cancelled
 
 
 def standard_roots(home: Path, project: Path | None = None) -> list[tuple[str, Path, bool]]:
@@ -59,6 +70,17 @@ class Row:
     category: str = ""
     tags: tuple[str, ...] = ()
     favorite: bool = False
+    observed: str = ""
+    copies: dict[str, tuple[Package, str]] = field(default_factory=dict)
+    team_version: str = ""
+    team_release_id: int = 0
+
+    def needs_sync(self, rid=None) -> bool:
+        """Only destinations explicitly selected by the user can fall out of sync."""
+        return self.managed and any(
+            value in {"已缺失", "本地修改", "需检查"} and (not rid or rid == key)
+            for key, value in self.status.items()
+        )
 
     @property
     def kind(self) -> str:
@@ -75,6 +97,7 @@ class Library(Store):
     def __init__(self, folder: Path, home: Path | None = None):
         super().__init__(folder)
         self.errors: list[str] = []
+        self.recovery_warnings: list[str] = []
         if home and not self.state["discovered"]:
             self.discover(home)
 
@@ -87,6 +110,8 @@ class Library(Store):
         if not name.strip() or not path.is_dir() or path.parent == path:
             raise LibraryError("请填写平台名称并选择有效的技能父目录")
         real = path.resolve()
+        if any(transaction_folder(part) for part in (*path.parts, *real.parts)):
+            raise LibraryError("操作原件或暂存目录不能登记为平台，请先核对中断的操作")
         if real.is_relative_to(self.folder) or self.folder.is_relative_to(real):
             raise LibraryError("平台目录与技能仓库不能重叠")
         if (real / "SKILL.md").exists():
@@ -115,7 +140,9 @@ class Library(Store):
             except (OSError, ValueError) as exc:
                 self.errors.append(str(exc))
         if not self.state["discovered"]:
-            self.commit({**self.state, "discovered": True})
+            state = deepcopy(self.state)
+            state["discovered"] = True
+            self.commit(state)
 
     def configure(self, rid: str, *, active: bool, readonly: bool) -> None:
         state = deepcopy(self.state)
@@ -162,6 +189,9 @@ class Library(Store):
 
     def _folders(self, root: dict) -> Iterable[Path]:
         base = Path(root["path"])
+        if any(transaction_folder(part) for part in base.parts):
+            self.errors.append(f"已跳过原件或暂存目录 · {base}")
+            return
         if not base.is_dir():
             self.errors.append(f"{root['name']} 目录离线 · {base}")
             return
@@ -169,7 +199,11 @@ class Library(Store):
             for directory, dirs, names in os.walk(base):
                 here = Path(directory)
                 dirs[:] = [
-                    d for d in dirs if not linked(here / d) and d not in {".git", "node_modules"}
+                    d
+                    for d in dirs
+                    if not transaction_folder(d)
+                    and not linked(here / d)
+                    and d not in {".git", "node_modules"}
                 ]
                 if "SKILL.md" in names:
                     yield here
@@ -181,12 +215,14 @@ class Library(Store):
 
     def inventory(self) -> list[Row]:
         self.reload()
-        self.errors.clear()
+        self.recovery_warnings = list(dict.fromkeys(self._recovery_blocks().values()))
+        self.errors[:] = self.recovery_warnings
         rows = []
         occupied = set()
         for key, item in self.state["items"].items():
             pkg = Package(**item["package"])
             status = {}
+            copies = {}
             for rid, leaf in item["targets"].items():
                 root = self.roots[rid]
                 target = Path(root["path"]) / leaf
@@ -207,16 +243,22 @@ class Library(Store):
                         )
                 except (OSError, ValueError):
                     status[rid] = "需检查"
+                # Read-only restricts writes but does not establish the installed version.
+                if status[rid] not in ("已同步", "已停用", "离线"):
+                    copies[rid] = inspect_copy(target, pkg)
             rows.append(
                 Row(
                     key,
                     pkg,
                     self.object(pkg.digest),
                     item["origin"],
-                    item["targets"],
+                    dict(item["targets"]),
                     status,
                     True,
                     False,
+                    copies=copies,
+                    team_version=item.get("team_version", ""),
+                    team_release_id=item.get("team_release_id", 0),
                 )
             )
         for rid, root in self.roots.items():
@@ -254,7 +296,7 @@ class Library(Store):
     def _attach(
         self, key: str, item: dict, roots: Iterable[str], state: dict, writes: list[dict]
     ) -> None:
-        for rid in set(roots):
+        for rid in dict.fromkeys(roots):
             targets = item["targets"]
             leaf = targets.get(rid, item["package"]["slug"])
             path = destination(self.roots[rid], leaf)
@@ -278,6 +320,8 @@ class Library(Store):
             raise LibraryError("请选择至少一个技能")
         state, writes = deepcopy(self.state), []
         for c in candidates:
+            if c.origin.startswith("team://"):
+                raise LibraryError("请从团队目录安装已发布的版本")
             key = key_for("source", c.origin, c.subdir)
             if key in state["items"]:
                 raise LibraryError(f"{c.package.name} 已在仓库，请使用同步或检查更新")
@@ -293,15 +337,39 @@ class Library(Store):
             self._attach(key, item, roots, state, writes)
         self.commit(state, f"安装 {names(candidates)}", writes)
 
+    def _team_release(self, candidate, version, release_id, roots):
+        """Use the ordinary preview and commit path for team distributions."""
+        from ..team.integration import _stage_release
+
+        _stage_release(self, candidate, version, release_id, roots)
+
     def _current(self, row: Row) -> dict:
         current = self.state["items"].get(row.key)
         if (
             not current
             or current["package"]["digest"] != row.pkg.digest
             or current["targets"] != row.targets
+            or current.get("team_release_id", 0) != row.team_release_id
+            or current.get("team_version", "") != row.team_version
         ):
             raise LibraryError("技能已变化，请刷新")
         return current
+
+    def _check_local(self, row: Row) -> None:
+        if len(row.targets) != 1:
+            raise LibraryError("原地技能位置已变化，请刷新")
+        rid, leaf = next(iter(row.targets.items()))
+        if (
+            rid not in self.roots
+            or row.key != key_for("local", rid, leaf)
+            or destination(self.roots[rid], leaf) != row.folder
+            or row.key in self.state["items"]
+            or any(
+                item["targets"].get(rid, "").casefold() == leaf.casefold()
+                for item in self.state["items"].values()
+            )
+        ):
+            raise LibraryError("原地技能已纳管或来源目录已变化，请刷新")
 
     def sync(self, rows: list[Row], roots: list[str]) -> None:
         if not rows:
@@ -313,9 +381,7 @@ class Library(Store):
             if row.managed:
                 item = deepcopy(self._current(row))
             else:
-                rid, leaf = next(iter(row.targets.items()))
-                if destination(self.roots[rid], leaf) != row.folder or row.key in state["items"]:
-                    raise LibraryError("来源目录已变化")
+                self._check_local(row)
                 self.preserve(row.folder, row.pkg.digest)
                 item = dict(
                     origin="", subdir=".", package=asdict(row.pkg), targets=dict(row.targets)
@@ -332,12 +398,16 @@ class Library(Store):
                 raise LibraryError("只读技能不能卸载")
             if row.managed:
                 self._current(row)
+            else:
+                self._check_local(row)
             for rid, leaf in row.targets.items():
                 if not remove and rid not in roots:
                     continue
                 path = destination(self.roots[rid], leaf)
-                if signature(path) is not None or not row.managed:
-                    writes.append(change(rid, leaf, row.pkg.digest, None))
+                # Keep the absence check in the plan and history. A later user file
+                # must not silently become this skill's copy on undo.
+                missing = row.managed and signature(path) is None
+                writes.append(change(rid, leaf, None if missing else row.pkg.digest, None))
                 if row.managed:
                     del state["items"][row.key]["targets"][rid]
             if remove and row.managed:
@@ -352,7 +422,7 @@ class Library(Store):
         errors = []
         groups: dict[str, list[Row]] = {}
         for row in rows:
-            if row.managed and row.origin:
+            if row.managed and row.origin and not row.origin.startswith("team://"):
                 groups.setdefault(row.origin, []).append(row)
         for origin, related in groups.items():
             try:
@@ -402,6 +472,8 @@ class Library(Store):
         state, writes = deepcopy(self.state), []
         for row, c in pairs:
             item = self._current(row)
+            if item["origin"].startswith("team://") and local not in row.targets:
+                raise LibraryError("请从团队目录切换已发布的版本")
             if (item["origin"], item["subdir"], row.pkg.name) != (
                 c.origin,
                 c.subdir,
@@ -427,10 +499,26 @@ class Library(Store):
 
     def restore(self, event_id: int) -> None:
         events = self.history()
-        event = next(e for e in events if e["id"] == event_id)
-        if any(e["undo"] == event_id for e in events):
+        event = next((e for e in events if e["id"] == event_id), None)
+        if event is None:
+            raise LibraryError("没有找到该操作记录，请刷新")
+        cancelled = effective_undos(events)
+        if event_id in cancelled:
             raise LibraryError("该操作已经撤销")
+        # A later reinstall may be byte-for-byte identical to the old installation.
+        # Only cancel pairs of actions actually reversed since the chosen event.
+        affected = event_targets(event)
+        for newer in events:
+            if newer["id"] <= event_id:
+                break
+            if newer["id"] in cancelled:
+                continue
+            if newer["undo"] is not None and newer["undo"] > event_id:
+                continue
+            if event["items"].keys() & newer["items"].keys() or affected & event_targets(newer):
+                raise LibraryError("技能或目标目录已有后续变更，请先撤销最近一次相关操作")
         state, writes = deepcopy(self.state), []
+        recorded = {(w["root"], w["leaf"]) for w in event["files"]}
         for key, (old, new) in event["items"].items():
             if state["items"].get(key) != new:
                 raise LibraryError("技能已有后续变更，请先撤销最近一次相关操作")
@@ -438,11 +526,25 @@ class Library(Store):
                 if signature(self.object(old["package"]["digest"])) != old["package"]["digest"]:
                     raise LibraryError("备份内容已改变")
                 state["items"][key] = old
+                # Older histories omitted a disk entry when detaching a missing copy.
+                if event["undo"] is None:
+                    for rid, leaf in old["targets"].items():
+                        if (rid, leaf) not in recorded and (not new or rid not in new["targets"]):
+                            writes.append(change(rid, leaf, None, None))
             else:
                 del state["items"][key]
         for w in event["files"]:
             writes.append(change(w["root"], w["leaf"], w["new"], w["old"]))
         self.commit(state, "撤销 " + event["title"], writes, undo=event_id)
+
+
+def event_targets(event: dict) -> set[tuple[str, str]]:
+    paths = {(w["root"], w["leaf"].casefold()) for w in event["files"]}
+    for pair in event["items"].values():
+        for item in pair:
+            if item:
+                paths.update((rid, leaf.casefold()) for rid, leaf in item["targets"].items())
+    return paths
 
 
 def row_names(rows: list[Row]) -> str:

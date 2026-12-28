@@ -14,7 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from .packages import MAX_BYTES, MAX_FILES, LibraryError, Package, component, inspect, linked
+from .packages import (
+    MAX_BYTES,
+    MAX_FILES,
+    LibraryError,
+    Package,
+    component,
+    inspect,
+    linked,
+    transaction_folder,
+)
 
 CATALOGS = {
     "OpenAI Skills": "https://github.com/openai/skills/tree/main/skills/.curated",
@@ -38,20 +47,30 @@ def unpack(archive: Path, dest: Path) -> None:
         if len(entries) > MAX_FILES or sum(e.file_size for e in entries) > MAX_BYTES:
             raise LibraryError("ZIP 解压后超过 128 MB 或 6000 项")
         seen = set()
+        nodes: dict[tuple[str, ...], tuple[str, bool]] = {}
         for entry in entries:
             parts = entry.filename.rstrip("/").split("/")
+            # ZipFile can silently trim a NUL or rewrite a backslash on Windows.
             if (
-                "\\" in entry.filename
+                entry.filename != entry.orig_filename
+                or "\\" in entry.filename
                 or len(parts) > 32
                 or entry.flag_bits & 1
                 or stat.S_ISLNK(entry.external_attr >> 16)
             ):
                 raise LibraryError(f"ZIP 包含链接、加密或异常路径 {entry.filename}")
             path = dest.joinpath(*(component(p) for p in parts))
-            key = str(path).casefold()
+            key = tuple(p.casefold() for p in parts)
             if key in seen or not path.resolve().is_relative_to(dest.resolve()):
                 raise LibraryError("ZIP 包含重复或越界路径")
             seen.add(key)
+            # Windows coalesces case aliases of implicit parent directories too.
+            for depth, part in enumerate(parts, 1):
+                node = (part, depth < len(parts) or entry.is_dir())
+                if nodes.setdefault(key[:depth], node) != node:
+                    raise LibraryError("ZIP 包含大小写冲突或文件与目录重名")
+                if len(nodes) > MAX_FILES:
+                    raise LibraryError("ZIP 解压后超过 6000 项")
             if entry.is_dir():
                 path.mkdir(parents=True, exist_ok=True)
             else:
@@ -134,6 +153,8 @@ class Catalog:
     def __init__(self, location: str | Path, scratch: Path | None = None):
         if not str(location).strip():
             raise LibraryError("请选择文件夹、ZIP 或输入 HTTPS Git 地址")
+        if scratch is not None and (linked(scratch) or scratch.resolve() != scratch.absolute()):
+            raise LibraryError("预览目录已重定向，请检查技能仓库位置")
         self._temporary = tempfile.TemporaryDirectory(prefix="sm-source-", dir=scratch)
         work = Path(self._temporary.name).resolve()
         self.errors: list[str] = []
@@ -144,6 +165,8 @@ class Catalog:
                 root = fetch_remote(self.origin, work)
             else:
                 path = Path(location).expanduser().absolute()
+                if any(transaction_folder(p) for p in (*path.parts, *path.resolve().parts)):
+                    raise LibraryError("操作原件或暂存目录不能作为安装来源，请先核对中断的操作")
                 if linked(path):
                     raise LibraryError("请直接选择实际的来源目录或 ZIP")
                 if path.name.lower() == "skill.md" and path.is_file():
@@ -164,12 +187,15 @@ class Catalog:
             raise
 
     def scan(self, root: Path) -> None:
+        if any(transaction_folder(p) for p in root.resolve().parts):
+            raise LibraryError("操作原件或暂存目录不能作为安装来源，请先核对中断的操作")
         for base, dirs, names in os.walk(root):
             folder = Path(base)
             dirs[:] = sorted(
                 d
                 for d in dirs
                 if d not in {".git", ".system", "node_modules", ".venv", "__MACOSX"}
+                and not transaction_folder(d)
                 and not linked(folder / d)
             )
             if "SKILL.md" not in names:

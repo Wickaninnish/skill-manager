@@ -37,7 +37,8 @@ def make_source(path: Path, version: int):
 def test_desktop_launch_aliases(args, tmp_path, monkeypatch):
     calls = []
 
-    def launch(folder, *, discover, tray):
+    def launch(folder, *, discover, tray, performance):
+        assert performance is None
         calls.append((folder, discover, tray))
         return 0
 
@@ -45,6 +46,18 @@ def test_desktop_launch_aliases(args, tmp_path, monkeypatch):
     assert app.main(args) == 0
     assert app.main([*args, "--data-dir", str(tmp_path), "--no-discovery", "--no-tray"]) == 0
     assert calls == [(None, True, True), (tmp_path, False, False)]
+
+
+def test_open_performance_by_local_date(monkeypatch):
+    calls = []
+    monkeypatch.setattr(app, "launch", lambda folder, **kw: calls.append(kw["performance"]))
+    app.main(["--skill-performance", "2025-07-08"])
+    app.main(["--skill-performance"])
+    assert calls == ["2025-07-08", ""]
+    for args in (["--skill-performance", "2025-02-31"], ["--skill-performance", "--no-discovery"]):
+        with pytest.raises(SystemExit):
+            app.main(args)
+    assert len(calls) == 2
 
 
 def test_unknown_command_does_not_launch(monkeypatch):
@@ -56,7 +69,212 @@ def test_unknown_command_does_not_launch(monkeypatch):
     assert error.value.code == 2
 
 
+def test_diagnostic_panel_ignores_restores_and_simulates(tmp_path, monkeypatch):
+    from PySide6.QtCore import QTimer
+
+    from skill_manager.desktop import review
+    from skill_manager.desktop.diagnosis import CHANGES, IGNORED, SIMULATION, Diagnosis
+    from skill_manager.library.diagnostics import INVALID
+
+    qt = application()
+    path = tmp_path / ".agents/skills/example"
+    path.mkdir(parents=True)
+    (path / "SKILL.md").write_text(
+        "---\nname: audit\ndescription: review frontend layout\n---\n[ref](references/a.md)",
+        encoding="utf8",
+    )
+    lib = Library(tmp_path / "store", tmp_path)
+    w = Window(lib, tmp_path, False)
+    w.runtime_ready(Snapshot({path: True}, ""))
+    monkeypatch.setattr(
+        review, "ask_codex", lambda *args: pytest.fail("unexpected model invocation")
+    )
+    d = Diagnosis(w)
+    d.show()
+    qt.processEvents()
+    assert d.issue.rule == "missing" and "a.md" in d.details.toPlainText()
+    click(d.tabs[INVALID])
+    click(d.ignore)
+    assert not d.visible
+    click(d.tabs[IGNORED])
+    assert d.issue.rule == "missing"
+    click(d.ignore)
+    click(d.tabs[SIMULATION])
+    d.task.setText("review frontend")
+    d.match()
+    assert d.ranking.rowCount() == 1
+    click(d.tabs[CHANGES])
+    assert d.history.rowCount() == 1
+    click(d.tabs[INVALID])
+    QTimer.singleShot(20, lambda: qt.activeModalWidget().reject())
+    d.opine()
+    assert not lib.history()
+    d.close()
+    w.close()
+
+
+def test_profiles_ui_saves_only_after_all_entries_match(tmp_path, monkeypatch):
+    from skill_manager.desktop import profiles
+    from skill_manager.desktop.codex import CodexProbe
+
+    qt = application()
+    lib = Library(tmp_path / "store")
+    w = Window(lib, tmp_path, False)
+    p = tmp_path / "project"
+    p.mkdir()
+    w.project = p
+    a, b = tmp_path / "skill-a", tmp_path / "skill-b"
+    initial = {a: True, b: False}
+    changed = [False]
+
+    def query(self, project, rules=None):
+        actual = {**initial, **(rules or {})}
+        if changed[0] and rules:
+            actual[b] = True
+        self.ready.emit(Snapshot(actual, ""))
+
+    monkeypatch.setattr(CodexProbe, "request", query)
+    launched = []
+    monkeypatch.setattr(
+        profiles, "launch_cli", lambda exe, project, rules: launched.append((project, dict(rules)))
+    )
+    d = profiles.Projects(w)
+    d.show()
+    qt.processEvents()
+    d.grid.cellWidget(d.paths.index(a), 3).setCurrentIndex(2)
+    changed[0] = True
+    click(d.start)
+    assert not launched and not d.journal.rules()
+    changed[0] = False
+    click(d.save)
+    assert not launched and d.journal.rules() == {a: False}
+    assert w.snapshot.entries == initial
+    click(d.start)
+    assert launched == [(p, {a: False})]
+    click(d.rollback)
+    click(d.save)
+    assert d.journal.rules() == {}
+    assert not (p / ".codex").exists()
+    d.close()
+    w.close()
+
+
+def test_switch_projects_and_compare_scoped_diagnostics(tmp_path, monkeypatch):
+    from skill_manager.desktop import profiles
+    from skill_manager.desktop.codex import CodexProbe
+    from skill_manager.desktop.diagnosis import Diagnosis
+    from skill_manager.library.projects import Journal
+
+    application()
+    path = tmp_path / ".agents/skills/example"
+    path.parent.mkdir(parents=True)
+    make_source(path, 1)
+    lib = Library(tmp_path / "store", tmp_path)
+    a, b = tmp_path / "A", tmp_path / "B"
+    a.mkdir()
+    b.mkdir()
+    Journal(lib.folder, b).save_rules({path: False}, {})
+
+    def query(self, project, rules=None):
+        self.ready.emit(Snapshot({path: True, **(rules or {})}, ""))
+
+    monkeypatch.setattr(CodexProbe, "request", query)
+    w = Window(lib, tmp_path, False, project=a)
+    panel = profiles.Projects(w)
+    assert panel.path.count() == 2
+    panel.grid.cellWidget(0, 3).setCurrentIndex(2)
+    monkeypatch.setattr(profiles, "confirm", lambda *args: False)
+    panel.open_saved(1)
+    assert panel.project == a and panel.pending == {path: False}
+    monkeypatch.setattr(profiles, "confirm", lambda *args: True)
+    panel.open_saved(1)
+    assert panel.project == b and panel.original == {path: False}
+    panel.run("save")
+    panel.close()
+    assert w.project == b and not Journal(lib.folder, a).rules()
+    d = Diagnosis(w)
+    d.scope.setCurrentIndex(1)
+    assert d.snapshot.entries[path] is False and w.snapshot.entries[path] is True
+    assert len(Journal(lib.folder, b, profile=True).history()) == 1
+    d.scope.setCurrentIndex(0)
+    assert d.snapshot.entries[path] is True
+    assert len(Journal(lib.folder, b).history()) == 2
+    d.close()
+    w.close()
+
+
+def test_review_consent_and_cli_arguments(tmp_path, monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QPlainTextEdit
+
+    from skill_manager.desktop import review
+
+    application()
+    calls = []
+    monkeypatch.setenv("CODEX_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(review, "find_codex", lambda: tmp_path / "codex.exe")
+
+    def cli(binary, prompt, cancel):
+        # The shared CLI adapter enforces login, environment and sandbox in its own tests.
+        assert binary == tmp_path / "codex.exe" and not cancel.is_set()
+        calls.append(prompt)
+        return "复核结果"
+
+    def approve(panel):
+        text = panel.findChild(QPlainTextEdit)
+        if text.isReadOnly():
+            assert text.toPlainText() == "复核结果"
+            return 0
+        assert "原始内容" in text.toPlainText()
+        text.setPlainText("仅发送已编辑的文字")
+        return 1
+
+    monkeypatch.setattr(review, "run_review", cli)
+    monkeypatch.setattr(review.Panel, "exec", approve)
+    monkeypatch.setattr(review, "cancellable", lambda parent, fn: fn(threading.Event()))
+    issue = SimpleNamespace(ids=[], title="核查", evidence="原始内容")
+    review.second_opinion(None, None, issue)
+    assert calls == ["仅发送已编辑的文字"]
+
+
+def test_cancel_and_verify_desktop_change(tmp_path, monkeypatch):
+    from skill_manager.desktop.dialogs import perform
+    from skill_manager.library.projects import Journal
+    from skill_manager.library.sources import Catalog
+
+    qt = application()
+    folder = tmp_path / "source"
+    make_source(folder, 1)
+    lib = Library(tmp_path / "store")
+    target = tmp_path / "skills"
+    target.mkdir()
+    rid = lib.register("sample", target)
+    w = Window(lib, tmp_path, False)
+    w.project = tmp_path
+    d = dialogs.ImportPanel(w, lib)
+    reviews = []
+    with Catalog(folder) as catalog:
+        monkeypatch.setattr(dialogs, "review", lambda parent, plan: reviews.append(plan))
+        assert not perform(d, "install", catalog.rows, [rid])
+        assert not lib.history() and not list(target.iterdir())
+        monkeypatch.setattr(dialogs, "review", lambda parent, plan: True)
+        assert perform(d, "install", catalog.rows, [rid])
+    assert "待 Codex 回读" in Journal(lib.folder, tmp_path).history()[0][1]["warning"]
+    w.refresh(query=False)
+    qt.processEvents()
+    assert "待 Codex 回读" not in Journal(lib.folder, tmp_path).history()[0][1]["warning"]
+    log = Journal(lib.folder, tmp_path).history()
+    assert len(log) == 1 and log[0][1]["delta"]["新增来源"] == [str(target / "example")]
+    assert w.pending_check is None
+    d.close()
+    w.close()
+
+
 def test_management_flow(tmp_path, monkeypatch):
+    monkeypatch.setattr(dialogs, "review", lambda parent, plan: True)
     qt = application()
     lib = Library(tmp_path / "warehouse")
     lib.organize("办公")
@@ -141,6 +359,35 @@ def test_management_flow(tmp_path, monkeypatch):
     w.close()
 
 
+def test_details_distinguish_installed_versions_from_managed_version(tmp_path):
+    qt = application()
+    lib = Library(tmp_path / "store")
+    first, second = tmp_path / "Codex", tmp_path / "Claude"
+    for root in first, second:
+        root.mkdir()
+        lib.register(root.name, root)
+    make_source(first / "example", 1)
+    lib.sync(lib.inventory(), list(lib.roots))
+    make_source(second / "example", 2)
+    lib.configure(list(lib.roots)[1], active=True, readonly=True)
+    w = Window(lib, tmp_path, False)
+    w.show()
+    qt.processEvents()
+    (row,) = w.filtered
+    assert w.grid.item(0, 5).text() == "副本待核对"
+    details = dialogs.Details(w, lib, row)
+    details.show()
+    qt.processEvents()
+    assert row.pkg.version == "1"
+    assert details.grid.item(0, 2).text() == "1"
+    assert details.grid.item(1, 2).text() == "2"
+    assert details.grid.item(1, 3).text() == "只读"
+    assert "副本版本 2" in details.grid.item(1, 2).toolTip()
+    assert details.grid.cellWidget(1, 5) is None
+    details.close()
+    w.close()
+
+
 def test_offline_directory_and_filter(tmp_path):
     qt = application()
     path = tmp_path / ".agents" / "skills"
@@ -165,7 +412,10 @@ def test_offline_directory_and_filter(tmp_path):
     w.close()
 
 
-def test_project_views_and_duplicate_inspection(tmp_path):
+def test_project_views_and_duplicate_inspection(tmp_path, monkeypatch):
+    from skill_manager.desktop.codex import CodexProbe
+
+    monkeypatch.setattr(CodexProbe, "request", lambda *_: None)
     qt = application()
     paths = [
         tmp_path / ".agents/skills/example",
@@ -203,7 +453,11 @@ def test_project_views_and_duplicate_inspection(tmp_path):
         },
         tmp_path,
     )
+    # An unselected workspace must reject a late reply. Select the project that
+    # owns the listing before testing its enabled and disabled views.
     w.runtime_ready(snapshot)
+    assert w.project is None and w.snapshot.warning and not w.snapshot.entries
+    w.use_project(tmp_path, snapshot)
     assert len(w.selected()) == 2 and w.grid.item(0, 6).text() == "部分启用"
     dialog = dialogs.Versions(w, lib, [w.sources[r.key] for r in w.by_name["example"]])
     dialog.show()
@@ -242,6 +496,7 @@ def test_project_views_and_duplicate_inspection(tmp_path):
 
 
 def test_grouped_writes_need_a_source_and_keep_others(tmp_path, monkeypatch):
+    monkeypatch.setattr(dialogs, "review", lambda parent, plan: True)
     qt = application()
     a, b = tmp_path / ".agents/skills/example", tmp_path / ".codex/skills/example"
     for n, p in enumerate([a, b]):
