@@ -1,8 +1,8 @@
 <h1 align="center"><img src="docs/images/logo.png" width="36" height="36" align="absmiddle" alt=""> Skill Manager</h1>
 
 <p align="center">
-  <strong>集中管理 <code>SKILL.md</code>，排查同名技能冲突</strong><br>
-  Codex · Claude Code · OpenCode · Qoder
+  <strong>在 Windows 上管理 Codex、Claude Code、OpenCode 和 Qoder 的技能</strong><br>
+  <a href="README.en.md">English guide</a> · Windows desktop app for managing AI agent skills (<code>SKILL.md</code>)
 </p>
 
 <p align="center">
@@ -11,6 +11,8 @@
   &nbsp; · &nbsp; <a href="docs/desktop.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/team.md">团队部署</a>
 </p>
+
+Skill Manager 是一款可视化 AI 技能管理器。它把个人目录和项目里的同名技能放在一起，方便你[排查冲突、补齐缺失文件](docs/codex-skills.md)，也能帮你[查看 Codex 在某次任务中读过哪一份技能](docs/codex-skills.md#如何查看技能使用记录)。
 
 ![我的技能汇总两个目录中的 data-analysis，右侧列出缺失的引用文件和可供补齐的副本](docs/images/library.png)
 
@@ -33,28 +35,29 @@ Get-FileHash .\SkillManager-2.2.0-UI-unified-windows-x64.zip -Algorithm SHA256
 
 </details>
 
-## 日常管理
+## 如何统一管理多个平台的 AI 技能
 
-Skill Manager 在 Windows 上识别 Codex、Claude Code、OpenCode 和 Qoder 的[技能目录](docs/desktop.md#平台目录)，也支持自定义目录。项目启用状态、CLI 启动方案和任务复盘面向 Codex。
+Skill Manager 可以扫描、比较和同步四个平台的 `SKILL.md` 技能包，也支持[自定义技能目录](docs/desktop.md#平台目录)。项目启用状态、CLI 启动方案和任务复盘目前仅支持 Codex。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
 | 找到分散在不同目录的技能 | 在「我的技能」按 `Ctrl+K` 搜索，组合筛选平台、来源和状态。双击同名技能可对照版本、位置和内容指纹。 |
+| 把 Codex 技能同步到 Claude Code | 选中 `~/.agents/skills` 下的可写技能，点「同步」，勾选 `~/.claude/skills`，预览后确认。同步会复制整个技能包，包括脚本和参考文件。[了解同步与冲突处理](docs/desktop.md#从原地使用到集中管理) |
 | 安装、更新或分发 | 从文件夹、ZIP、公开 GitHub 仓库或 HTTPS Git 仓库预览内容，选定要同步的目录。也可以只存入本地仓库。 |
 | 为不同项目选用不同副本 | 在「CLI 启动方案」按来源选择继承、启用或停用。设置只影响按方案启动的独立 Codex CLI，已有会话和全局配置保持不变。 |
 | 验证或撤销变更 | 在「技能体检 → 变更验证」复查修复结果。在「操作历史」按名称或路径找回记录，核对影响范围后恢复。 |
 
-## 技能体检
+## 如何排查同名技能冲突和缺失文件
 
-**两份技能版本号相同，为什么还会冲突？** 图中的两份 `data-analysis` 都标为 `2.3.1`，但其中一份缺少 `references/checklist.md`。体检会列出冲突的来源、引用位置和可能影响。
+**两份技能版本号相同，为什么还会冲突？** 图中的两份 `data-analysis` 都标为 `2.3.1`，其中一份缺少 `references/checklist.md`。Codex 的项目清单显示两份同时启用，技能体检因此提示「同名不同内容同时启用」。
 
-点「比较来源」核对差异。若只想启用其中一份，可在技能库点「只用这份」预览启动方案。若要修复缺失文件，可在「可批量补齐」逐项预览，确认后再写入。[查看体检与修复说明](docs/desktop.md#技能体检)
+点「比较来源」核对差异。要保留项目定制版，可点「只用这份」预览 Codex CLI 启动方案。若只是漏了文件，可在「可批量补齐」预览来源和目标，确认后再写入。[查看这个例子的检查和修复过程](docs/codex-skills.md)
 
 ![技能体检筛选已启用的技能，展示两个同名来源的冲突证据和比较入口](docs/images/health.png)
 
-## 技能表现与 Codex 复盘
+## 如何查看 Codex 技能使用记录
 
-**哪些技能在任务中用过？** 选好项目，在「能力进化」点击「读取历史」，按来源查看读取或执行证据。图中有 4 轮任务读取了 `code-review`，其中 3 轮通过人工验收，1 轮需要返工。
+**「已启用」只说明当前项目可以使用这份技能。** 要查某次任务，选好项目，在「能力进化」点击「读取历史」，进入「技能表现」按路径查看读取指令或执行脚本的记录。仅在对话中提到技能名不会计入使用。图中有 4 轮演示任务读取了 `code-review`，其中 3 轮通过人工验收，1 轮需要返工。
 
 点「核对任务」查看具体记录，或点「发起复盘」审阅改进建议。可以编辑草案、预览差异，再决定是否采用。之后在「改进历史」对照前后表现，必要时撤回。[查看项目学习与复盘说明](docs/desktop.md#能力进化)
 

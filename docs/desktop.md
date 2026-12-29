@@ -1,10 +1,12 @@
 # Skill Manager 2.2.0 · 桌面版使用说明
 
+[下载 Windows 便携版](../README.md#下载与启动) · [排查 Codex 同名技能冲突和使用记录](codex-skills.md) · [English guide](../README.en.md)
+
 ## 第一次打开
 
 Windows x64 免安装包请完整解压到新目录，双击 SkillManager.exe，保留同级 _internal、SkillManagerHook 和 SkillManagerTeam 文件夹。首次升级前先退出旧版并备份本地数据目录。系统托盘可用时，关闭窗口会收起到托盘。右击托盘图标可退出。没有托盘时直接关闭窗口即可。
 
-下载后可在 PowerShell 用 `Get-FileHash .\SkillManager-2.2.0-windows-x64.zip -Algorithm SHA256` 检查压缩包，结果应与同名 `.zip.sha256` 文件中的摘要一致。
+下载后可在 PowerShell 用 `Get-FileHash .\SkillManager-2.2.0-UI-unified-windows-x64.zip -Algorithm SHA256` 检查压缩包，结果应与 [v2.2.0 发布页](https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0)上同名 `.zip.sha256` 文件中的摘要一致。
 
 程序在本机管理标准 SKILL.md 文件夹。常规诊断和项目核对无需 API Key，不读取聊天记录，不调用模型。刷新时会短暂启动本机 Codex 的 app-server 读取技能列表，完成后退出。打开在线来源或检查相关更新时会访问对应的公开仓库。只有在确认单次发送或单独开启项目自动复盘后，程序才会请求模型。
 

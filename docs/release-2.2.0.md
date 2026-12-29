@@ -6,7 +6,9 @@
 
 在「能力进化 → Codex 复盘」可找回手动和自动的结果，核对修改依据、原文、拟议改动和引用任务。确认前可编辑或取消，写入使用既有备份和变更校验。「改进历史」保留最终采用内容、复盘依据和用例结果。验证效果时可查看任务分母、版本不明等未计入原因，跳回补验收或预览撤回。
 
-Windows x64 便携包为 `SkillManager-2.2.0-windows-x64.zip`，67,720,253 字节，SHA-256 为 `43e351d935b8b9e31c9be5c395fce3624ebedb9007442ce59987aa63f9779546`。文件版本和产品版本均为 2.2.0。个人任务、复盘、技能和验收库均未装入发布包。
+本次验收使用的 Windows x64 便携包为 `SkillManager-2.2.0-windows-x64.zip`，67,720,253 字节，SHA-256 为 `43e351d935b8b9e31c9be5c395fce3624ebedb9007442ce59987aa63f9779546`。文件版本和产品版本均为 2.2.0。个人任务、复盘、技能和验收库均未装入发布包。
+
+> 上述摘要仅适用于本次验收包。核对 GitHub 发布的 `SkillManager-2.2.0-UI-unified-windows-x64.zip` 时，请使用[发布页](https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0)中与下载文件同名的 `.zip.sha256` 校验文件。
 
 ## 真实历史验收
 
