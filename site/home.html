@@ -1,0 +1,83 @@
+<section class="showcase">
+  <div class="art" aria-hidden="true">
+    <div class="tracks">
+      <div class="tile codex"><img src="${root}assets/brands/codex-color.svg" alt=""></div>
+      <div class="tile claude"><img src="${root}assets/brands/claudecode-color.svg" alt=""></div>
+      <div class="tile opencode"><img src="${root}assets/brands/opencode.svg" alt=""></div>
+      <div class="tile qoder"><img src="${root}assets/brands/qoder-color.svg" alt=""></div>
+    </div>
+  </div>
+  <div class="intro">
+    <a class="release" href="$release"><span>v$version</span>$news <svg aria-hidden="true"><use href="#next"/></svg></a>
+    <h1>$headline</h1>
+    <p>$subtitle</p>
+    <div class="actions">
+      <a class="btn primary" href="$download"><svg aria-hidden="true"><use href="#windows"/></svg>$download_label</a>
+      <a class="btn secondary" href="$manual"><svg aria-hidden="true"><use href="#book"/></svg>$manual_label</a>
+    </div>
+    <div class="spec">$portable</div>
+  </div>
+  <section id="tour" aria-label="$tour">
+    <div class="tabs" role="tablist" aria-label="$tour" hidden>
+      <button id="tab-library" role="tab" aria-controls="library" aria-selected="true"><svg aria-hidden="true"><use href="#grid"/></svg>$tab_library</button>
+      <button id="tab-health" role="tab" aria-controls="health" aria-selected="false" tabindex="-1"><svg aria-hidden="true"><use href="#pulse"/></svg>$tab_health</button>
+      <button id="tab-usage" role="tab" aria-controls="usage" aria-selected="false" tabindex="-1"><svg aria-hidden="true"><use href="#chart"/></svg>$tab_usage</button>
+      <button id="tab-team" role="tab" aria-controls="team" aria-selected="false" tabindex="-1"><svg aria-hidden="true"><use href="#people"/></svg>$tab_team</button>
+    </div>
+    <figure id="library">
+      <a class="screen" href="${root}assets/library.png" data-preview="$tab_library">
+        <img src="${root}assets/library.png" width="1625" height="1015" fetchpriority="high" alt="$alt_library">
+      </a>
+      <figcaption><h2>$title_library</h2><p>$text_library</p></figcaption>
+    </figure>
+    <figure id="health">
+      <a class="screen" href="${root}assets/health.png" data-preview="$tab_health">
+        <img src="${root}assets/health.png" width="1250" height="738" loading="lazy" alt="$alt_health">
+      </a>
+      <figcaption><h2>$title_health</h2><p>$text_health</p></figcaption>
+    </figure>
+    <figure id="usage">
+      <a class="screen" href="${root}assets/performance.png" data-preview="$tab_usage">
+        <img src="${root}assets/performance.png" width="1263" height="738" loading="lazy" alt="$alt_usage">
+      </a>
+      <figcaption><h2>$title_usage</h2><p>$text_usage</p></figcaption>
+    </figure>
+    <figure id="team">
+      <a class="screen" href="${root}assets/team-review.png" data-preview="$tab_team">
+        <img src="${root}assets/team-review.png" width="1250" height="769" loading="lazy" alt="$alt_team">
+      </a>
+      <figcaption><h2>$title_team</h2><p>$text_team</p></figcaption>
+    </figure>
+    <button class="zoom" hidden><svg aria-hidden="true"><use href="#enlarge"/></svg>$expand</button>
+    <small>$demo</small>
+  </section>
+</section>
+
+<section class="start" id="start">
+  <div class="split">
+    <div>
+      <h2>$start_title</h2>
+      <p>$start_intro</p>
+      <a class="btn primary" href="$download"><svg aria-hidden="true"><use href="#windows"/></svg>$download_label</a>
+      <div class="files"><a href="$release">v$version $release_label</a><a href="$download.sha256">SHA-256 <svg aria-hidden="true"><use href="#up-right"/></svg></a></div>
+    </div>
+    <ol class="steps">
+      <li><h3>$step_one</h3><p>$extract</p></li>
+      <li><h3>$step_two</h3><p>$scan</p></li>
+      <li><h3>$step_three</h3><p>$compare</p>
+        <a class="inline" href="$guide_path">$read_guide <svg aria-hidden="true"><use href="#next"/></svg></a>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="split faq" id="faq">
+  <div><h2>$faq_title</h2><a class="inline" href="$manual">$manual_label <svg aria-hidden="true"><use href="#up-right"/></svg></a></div>
+  <div>
+    <details><summary>$q_system</summary><p>$a_system</p></details>
+    <details><summary>$q_sync</summary><p>$a_sync</p></details>
+    <details><summary>$q_use</summary><p>$a_use</p><a href="$guide_path#evidence" class="inline">$evidence <svg aria-hidden="true"><use href="#next"/></svg></a></details>
+    <details><summary>$q_data</summary><p>$a_data</p></details>
+    <details><summary>$q_undo</summary><p>$a_undo</p></details>
+  </div>
+</section>

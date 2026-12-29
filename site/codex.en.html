@@ -1,0 +1,26 @@
+<article class="guide">
+  <a class="inline" href="${home_path}#tour"><svg aria-hidden="true"><use href="#back"/></svg>Product tour</a>
+  <h1>How to resolve duplicate Codex skills</h1>
+  <p class="lead">Two copies of a skill both say 2.3.1. Why does one project keep missing a checklist? Compare their files, check which paths the project enables and look at the task history to see which copy Codex read.</p>
+  <h2>Find both copies</h2>
+  <p>Choose a project in the upper left of Skill Manager. In 我的技能 (My skills), press <kbd>Ctrl</kbd> + <kbd>K</kbd> and search for <code>data-analysis</code>. Double-click the result to see its sources. If a project folder is missing, add it via 平台目录 → 扫描项目 (Scan project).</p>
+  <p>In this example, both <code>SKILL.md</code> files are identical and link to <code>references/checklist.md</code>. Only one package contains the file.</p>
+  <div class="comparison">
+    <div><code>~/.agents/skills/data-analysis/</code><strong>Missing checklist.md</strong></div>
+    <div><code>~/.codex/skills/data-analysis/</code><strong>Contains checklist.md</strong></div>
+  </div>
+  <p>Press <kbd>F5</kbd> to refresh the Codex skill list for the current project. If it enables both copies, open 技能体检 → 比较来源 (Health check → Compare sources) to inspect the conflict. Enabling only the complete copy clears the conflict. The other folder still has a missing file.</p>
+  <a class="screen" href="${root}assets/health.png" data-preview="Health check"><img src="${root}assets/health.png" width="1250" height="738" alt="$alt_health"></a>
+  <h2>Choose a copy or restore a file?</h2>
+  <h3>Keep both variants</h3>
+  <p>In My skills, select the desired path and choose 只用这份 (Use only this copy). In CLI 启动方案 (Launch profiles), review the other paths, select 核对并保存 (Verify and save), then 按方案启动 CLI (Launch with profile). Only the new Codex CLI window gets the profile. Existing sessions, global settings and files stay intact.</p>
+  <h3>Restore a missing checklist</h3>
+  <p>Open 可批量补齐 (Batch repair) under Health check. In this example the file comes from <code>~/.codex/skills</code> and goes into the corresponding skill under <code>~/.agents/skills</code>. Preview, confirm and open 变更验证 (Verify changes). If that file was the only difference, the packages now match.</p>
+  <p>Batch repair requires one matching source with the same skill name and a byte-identical <code>SKILL.md</code>. The destination must be writable and unmanaged. Review scripts individually. <a href="$repo/blob/main/docs/desktop.md#批量处理">Full repair rules (中文)</a></p>
+  <h2 id="evidence">Which copy did Codex actually use?</h2>
+  <p>The current <code>skills/list</code> response describes what the project enables now. To investigate a past task, open 能力进化 → 读取历史 (Read history). In 技能表现 (Skill performance), select a source by name and path, then click 核对任务 (Review tasks).</p>
+  <a class="screen" href="${root}assets/performance.png" data-preview="Usage records"><img src="${root}assets/performance.png" width="1263" height="738" loading="lazy" alt="$alt_usage"></a>
+  <p>The screenshot uses demo data. Check your own project for a recorded instruction read or script execution. A mention in chat alone does not establish use. A gap in the history can leave usage unknown.</p>
+  <p>In <a href="$repo/blob/main/docs/release-2.2.0.md#真实历史验收">one review of this repository (中文)</a>, 12 of 26 turns had direct evidence of skill use. One turn involved two skills, for a total of 13 associations. No one had graded the outcomes, so the records cannot tell us whether the skills improved acceptance rates.</p>
+  <div class="guide-end"><a class="btn primary" href="${home_path}#start">Download and run</a><a class="inline" href="$manual">User guide <svg aria-hidden="true"><use href="#up-right"/></svg></a></div>
+</article>

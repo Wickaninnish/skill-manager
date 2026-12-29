@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="$lang">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$title</title>
+  <meta name="description" content="$description">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="$canonical">
+  <link rel="alternate" hreflang="zh-Hans" href="$zh_url">
+  <link rel="alternate" hreflang="en" href="$en_url">
+  <link rel="alternate" hreflang="x-default" href="$zh_url">
+  <meta property="og:type" content="$og_type">
+  <meta property="og:site_name" content="Skill Manager">
+  <meta property="og:title" content="$title">
+  <meta property="og:description" content="$description">
+  <meta property="og:url" content="$canonical">
+  <meta property="og:locale" content="$locale">
+  <meta property="og:image" content="$social_image">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="$title">
+  <meta name="twitter:description" content="$description">
+  <meta name="twitter:image" content="$social_image">
+  <link rel="icon" href="${root}assets/logo.png">
+  <link rel="stylesheet" href="${root}assets/site.css">
+  <script type="application/ld+json">$metadata</script>
+  <script defer src="${root}assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">$skip</a>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><ellipse cx="12" cy="12" rx="4" ry="9.4"/><path d="M3 12h18"/></symbol>
+  <symbol id="up-right" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1Zm0 0v14"/></symbol>
+  <symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h9.3v9.3H2zm10.7 0H22v9.3h-9.3zM2 12.7h9.3V22H2zm10.7 0H22V22h-9.3z"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 13h4l3-9 5 16 3-10 2 3h3"/></symbol>
+  <symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v17h18M7 14l5-6 4 3 5-7"/></symbol>
+  <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1m0-15a3.5 3.5 0 0 1 0 6.5M18 15q4 1 4 5"/></symbol>
+  <symbol id="enlarge" viewBox="0 0 24 24"><path d="M15 3h6v6M9 3H3v6m12 12h6v-6m-12 6H3v-6"/></symbol>
+  <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+  <symbol id="burger" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+</svg>
+<header class="mast">
+  <div class="bar wide">
+    <a href="$home_path" class="wordmark"><img src="${root}assets/logo.png" width="35" height="35" alt="">Skill Manager</a>
+    <nav id="links" aria-label="$navigation">
+      <a href="${home_path}#tour">$tour</a>
+      <a href="${home_path}#start">$start</a>
+      <a href="$guide_path">$guide</a>
+      <a href="${home_path}#faq">$faq</a>
+    </nav>
+    <div class="tools">
+      <a class="language" href="$other_path" lang="$other_lang" hreflang="$other_lang"><svg aria-hidden="true"><use href="#globe"/></svg>$switch</a>
+      <a class="github" href="$repo" aria-label="GitHub"><img src="${root}assets/brands/github.svg" alt="" width="20" height="20"><span>GitHub</span></a>
+      <button id="menu" hidden aria-controls="links" aria-expanded="false" aria-label="$menu"><svg aria-hidden="true"><use href="#burger"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+$body
+</main>
+<footer>
+  <div class="wide">
+    <a class="wordmark" href="$home_path"><img src="${root}assets/logo.png" width="27" height="27" alt="">Skill Manager</a>
+    <div class="resources">
+      <a href="$manual">$manual_label</a>
+      <a href="$release">$release_label</a>
+      <a href="$repo/issues">$feedback</a>
+      <a href="${root}assets/brands/LICENSE.txt">$credits</a>
+      <a href="$repo">GitHub <svg aria-hidden="true"><use href="#up-right"/></svg></a>
+    </div>
+  </div>
+</footer>
+<dialog id="lightbox" aria-labelledby="preview-label">
+  <div class="lightbar">
+    <span id="preview-label"></span>
+    <a href="#main" target="_blank" rel="noopener">$full <svg aria-hidden="true"><use href="#up-right"/></svg></a>
+    <button aria-label="$close" autofocus><svg aria-hidden="true"><use href="#cross"/></svg></button>
+  </div>
+  <div class="lightbody"><img alt=""></div>
+</dialog>
+</body>
+</html>

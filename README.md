@@ -7,7 +7,8 @@
 
 <p align="center">
   <a href="https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip"><strong>↓ 下载 Windows x64 便携版 · v2.2.0</strong></a><br>
-  <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0">更新说明</a>
+  <a href="https://wickaninnish.github.io/skill-manager/">项目官网</a>
+  &nbsp; · &nbsp; <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0">更新说明</a>
   &nbsp; · &nbsp; <a href="docs/desktop.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/team.md">团队部署</a>
 </p>

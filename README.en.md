@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip"><strong>↓ Download for Windows x64 · v2.2.0</strong></a><br>
-  <a href="README.md">中文说明</a> · <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0">Release notes</a> · <a href="docs/desktop.md">User manual (中文)</a>
+  <a href="README.md">中文说明</a> · <a href="https://wickaninnish.github.io/skill-manager/en/">Website</a> · <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0">Release notes</a> · <a href="docs/desktop.md">User manual (中文)</a>
 </p>
 
 Skill Manager groups skills by name across your personal and project folders. Compare copies, find missing files and sync the ones you choose. For Codex, you can also check which copy a project enables and look for evidence that a task read its instructions or ran a script.

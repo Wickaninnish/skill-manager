@@ -1,0 +1,26 @@
+<article class="guide">
+  <a class="inline" href="${home_path}#tour"><svg aria-hidden="true"><use href="#back"/></svg>功能导览</a>
+  <h1>Codex 同名技能冲突怎么解决？</h1>
+  <p class="lead">两份技能都标着 2.3.1，为什么 Codex 在这个项目里找不到检查清单？先比较两个目录的文件，再核对项目启用的路径。要查过去发生了什么，还需要看那轮任务的记录。</p>
+  <h2>先找到两个副本</h2>
+  <p>在 Skill Manager 左上角选择项目。进入「我的技能」，按 <kbd>Ctrl</kbd> + <kbd>K</kbd> 搜索 <code>data-analysis</code>，双击结果查看来源。若项目目录没有出现，先到「平台目录 → 扫描项目」添加。</p>
+  <p>下面是一个演示例子。两份 <code>SKILL.md</code> 内容完全相同，都要求读取 <code>references/checklist.md</code>。</p>
+  <div class="comparison">
+    <div><code>~/.agents/skills/data-analysis/</code><strong>缺少 checklist.md</strong></div>
+    <div><code>~/.codex/skills/data-analysis/</code><strong>包含 checklist.md</strong></div>
+  </div>
+  <p>按 <kbd>F5</kbd> 刷新当前项目的 Codex 清单。如果两份都启用，打开「技能体检 → 比较来源」，就能看到「同名不同内容同时启用」。只启用完整的那份会消除同时启用的冲突，另一份仍然缺文件。</p>
+  <a class="screen" href="${root}assets/health.png" data-preview="技能体检"><img src="${root}assets/health.png" width="1250" height="738" alt="$alt_health"></a>
+  <h2>选一份使用，还是补齐文件？</h2>
+  <h3>如果两份各有用途</h3>
+  <p>在「我的技能」选中想保留的来源，点击「只用这份」。核对「CLI 启动方案」中各路径的状态，选择「核对并保存」，然后「按方案启动 CLI」。设置仅影响按方案新开的 Codex CLI 窗口。原文件、全局配置和已运行的会话保持原样。</p>
+  <h3>如果只漏了检查清单</h3>
+  <p>在「技能体检 → 可批量补齐」核对来源和目标。这个例子从 <code>~/.codex/skills</code> 取文件，补到 <code>~/.agents/skills</code> 下的对应技能。预览并确认后，在「变更验证」查看结果。若两份只差这一个文件，补齐后会显示「整包内容相同」。</p>
+  <p>批量补齐要求有唯一匹配的同名来源，且两份 <code>SKILL.md</code> 逐字节相同。目标需要可写且未被仓库接管。脚本等文件需单独核对。<a href="$manual#批量处理">查看完整条件</a></p>
+  <h2 id="evidence">怎么查 Codex 实际用过哪一份技能？</h2>
+  <p>当前的 <code>skills/list</code> 只能说明项目现在启用了什么。在「能力进化 → 读取历史」确认读取范围，打开「技能表现」，按技能名称和安装路径找到对应的来源，点「核对任务」。</p>
+  <a class="screen" href="${root}assets/performance.png" data-preview="技能使用记录"><img src="${root}assets/performance.png" width="1263" height="738" loading="lazy" alt="$alt_usage"></a>
+  <p>上图是演示数据。看真实项目时，请找读取技能指令或运行包内脚本的记录。仅在对话中提到技能名不足以确认使用。历史记录不完整时，使用情况仍然未知。</p>
+  <p>在<a href="$repo/blob/main/docs/release-2.2.0.md#真实历史验收">本项目的一次实际核对</a>中，26 轮任务里有 12 轮留下直接使用证据，其中一轮读取了两份技能，所以共计 13 条任务与来源的关联。这批任务未经人工验收，不能用来推算技能带来的通过率变化。</p>
+  <div class="guide-end"><a class="btn primary" href="${home_path}#start">下载与启动</a><a class="inline" href="$manual">查看使用手册 <svg aria-hidden="true"><use href="#up-right"/></svg></a></div>
+</article>
