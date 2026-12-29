@@ -1,6 +1,13 @@
 # Skill Manager
 
-> Skill Manager (Wickaninnish/skill-manager) is a Windows x64 desktop app for managing SKILL.md packages in Codex, Claude Code, OpenCode and Qoder. The desktop UI is in Chinese. Project enablement checks, launch profiles and task usage records are specific to Codex.
+> Skill Manager (Wickaninnish/skill-manager) helps individuals and teams manage, improve and release AI agent skills on Windows x64. The desktop UI is in Chinese.
+
+## Capabilities
+
+- Manage and sync SKILL.md packages across Codex, Claude Code, OpenCode and Qoder. Diagnose missing references and duplicate packages.
+- Verify enabled paths for a Codex project and choose a copy for a separate Codex CLI launch profile.
+- Learn from completed Codex tasks and manual feedback. Review project tips, skill recommendations, new skills and edits. Model review is optional. Compare rated outcomes after an approved change and roll it back if needed.
+- Publish selected skill packages to a team after independent review. Members choose which approved version to install.
 
 ## Product and downloads
 
@@ -11,6 +18,8 @@
 
 ## Guides
 
+- [从个人技能管理、项目控制、能力进化到团队复用](${url}guides/skill-workflow/)
+- [From a personal library to per-project control, skill improvement and team releases](${url}en/guides/skill-workflow/)
 - [Codex 同名技能冲突与使用记录](${url}guides/codex-skills/)
 - [Duplicate Codex skills and evidence of use](${url}en/guides/codex-skills/)
 - [Desktop manual in Chinese]($repo/blob/main/docs/desktop.md)

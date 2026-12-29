@@ -1,0 +1,42 @@
+<article class="guide">
+  <a class="inline" href="${home_path}#tour"><svg aria-hidden="true"><use href="#back"/></svg>功能导览</a>
+  <h1><span>从个人技能库</span><span>到团队发布</span></h1>
+  <p class="lead">你维护一份叫 <code>release</code> 的打包技能。大多数项目只要构建产物，Windows 项目还需要解压便携包，启动应用并核对版本号。怎样保留通用版，让这个项目用上定制版，再把好用的做法交给同事？</p>
+  <p>下面用 Skill Manager 2.2.0 演练这个过程。项目清单、任务和验收记录为演示数据，复盘建议为预设示例。你也可以单独使用其中任一功能。</p>
+
+  <h2 id="personal"><span class="stage">个人管理</span> 核对完整的技能包</h2>
+  <p>在「我的技能」按 <kbd>Ctrl</kbd> + <kbd>K</kbd> 搜索 <code>release</code>。双击同名结果，比较目录、版本和文件差异。假设个人目录里有一份通用版，项目目录里还有一份针对 Windows 的定制版。两份各有用途，先都保留。</p>
+  <p>目录还没出现时，到「平台目录 → 扫描项目」添加。新技能可以从文件夹、ZIP 或 Git 仓库导入，先预览再决定只放入本地仓库，还是分发到指定位置。</p>
+  <p>如果 Claude Code 也需要通用版，选中可写来源，点「同步」，勾选目标目录。核对清单里有 <code>SKILL.md</code>、脚本和参考文件，再确认。遇到未纳管的同名副本，先比较两份文件再处理。<a href="${home_path}#library">查看技能库界面</a></p>
+
+  <h2 id="project"><span class="stage">项目控制</span> 只让这个项目用定制版</h2>
+  <p>选择 Windows 项目，按 <kbd>F5</kbd> 刷新 Codex 清单。「技能体检」能帮你找出同名不同内容同时启用、引用文件缺失等问题。若定制版少了文件，先<a href="$guide_path">核对并修复缺失的引用</a>。两份功能不同，就为项目指定来源。</p>
+  <p>选中 Windows 版，点「只用这份」，在「CLI 启动方案」确认启用的是项目路径，停用的是同名通用版。点「核对并保存」，再「按方案启动 CLI」。这只影响新开的独立 Codex CLI 窗口，已有会话、全局设置和另一份文件都保留。</p>
+  <a class="screen" href="${root}assets/project.png" data-preview="$tab_health"><img src="${root}assets/project.png" width="1150" height="670" alt="$alt_project"></a>
+  <p>完成一次打包后，在「能力进化 → 读取历史」确认项目和范围，再到「技能表现 → 核对任务」查看是否有读取该路径的技能指令或执行包内脚本的记录。<a href="$guide_path#evidence">已启用和实际用过有什么区别？</a></p>
+
+  <h2 id="improve"><span class="stage">能力进化</span> 把返工原因写进技能</h2>
+  <p>两次交付都出现同一个问题。构建和测试通过，解压后运行的却是旧版。给任务标记「需返工」并写明原因，再把同一来源下验收通过的任务也找出来。</p>
+  <p>「改进建议」有四种去向。只对本项目有效的约定可以存为<strong>项目经验</strong>。已有合适的技能可以保存<strong>技能推荐</strong>。反复做一套没有技能覆盖的流程可以<strong>新建技能</strong>。这次漏了一步，选择<strong>优化技能</strong>。</p>
+  <h3>先检查建议改的是哪一行</h3>
+  <p>可以直接编辑草案，也可以从「技能表现」发起 Codex 复盘。打开「审阅改动」，核对引用的任务和原文。原文只要求“运行测试，构建 Windows 便携包”。示例建议加上“解压到新目录，启动程序并核对版本号。版本不符时暂停交付”。</p>
+  <a class="screen" href="${root}assets/review.png" data-preview="审阅改动"><img src="${root}assets/review.png" width="1244" height="858" alt="$alt_review"></a>
+  <p>检查建议中的两种情况，版本一致时记录核验结果，版本不符时停止交付。预览文件差异和受影响的副本，确认选中的是 Windows 版，再写入。建议里的验收用例还要实际执行，不能算作已通过的任务。</p>
+  <h3 id="results">改完以后，怎样判断值不值得保留？</h3>
+  <p>后续交付完成后，再次读取历史，按实际结果标记验收。在「改进历史 → 验证效果」里查看同一来源、对应版本的可比任务。</p>
+  <div class="comparison">
+    <div><span>改动前 · 已验收 4 轮</span><strong>2 轮通过，2 轮返工</strong></div>
+    <div><span>改动后 · 已验收 3 轮</span><strong>2 轮通过，1 轮返工</strong></div>
+  </div>
+  <a class="screen" href="${root}assets/outcomes.png" data-preview="验证效果"><img src="${root}assets/outcomes.png" width="812" height="675" loading="lazy" alt="$alt_outcomes"></a>
+  <p>改动后还有 1 轮待验收，暂不计入。前后各有至少 3 轮可比且经过人工验收的任务，软件才会显示趋势。这里两边通过的都是 2 轮，样本很少，无法据此认定修改带来了提升。可以继续观察，或在「改进历史」撤回改进。</p>
+
+  <h2 id="sharing"><span class="stage">团队复用</span> 让另一位成员验收</h2>
+  <p>确认定制版值得共享后，在「团队技能」提交选定的技能包。另一位成员查看与上一版的差异、规则检查和待验收用例。这一次可以用一个版本号不符的便携包试验，看流程是否会暂停交付。提交人不能验收或批准自己的版本。</p>
+  <p>审批通过后，成员可以预览版本、选择安装目录。管理员能切换当前版、下架问题版本、查看审计记录。切换团队当前版不会改写同事已经安装的副本，需要回退的成员自行选择要安装的版本。</p>
+  <p>还没搭建服务时，可从「团队技能 → 体验示例团队」演练提交、验收、审批和安装。下图使用示例团队自带的技能。<a href="$repo/blob/main/docs/team.md">查看本机、局域网和独立服务的配置</a></p>
+  <a class="screen" href="${root}assets/team-review.png" data-preview="$tab_team"><img src="${root}assets/team-review.png" width="1250" height="769" loading="lazy" alt="$alt_team"></a>
+  <h3>哪些内容会离开本机？</h3>
+  <p>文件诊断和本地建议无需模型。后台学习与自动复盘默认关闭。手动复盘可先预览待发送材料，启用自动复盘后可在空闲时发送符合条件的任务和技能片段。模型复盘使用登录 ChatGPT 的 Codex CLI，可能消耗账户额度。团队提交由你单独发起，加入团队不会自动上传个人对话。</p>
+  <div class="guide-end"><a class="btn primary" href="${home_path}#start">下载与启动</a><a class="inline" href="$manual">查看使用手册 <svg aria-hidden="true"><use href="#up-right"/></svg></a></div>
+</article>

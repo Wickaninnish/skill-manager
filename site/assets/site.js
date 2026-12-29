@@ -39,17 +39,23 @@ function select(index) {
     panels[i].hidden = i !== index;
   });
 }
+function choosePanel(index) {
+  select(index);
+  const id = panels[index].id;
+  language.hash = id;
+  history.replaceState(history.state, '', '#' + id);
+}
 if (tabs.length) {
   tabs.forEach((tab, i) => {
     panels[i].setAttribute('role', 'tabpanel');
     panels[i].setAttribute('aria-labelledby', tab.id);
-    tab.addEventListener('click', () => select(i));
+    tab.addEventListener('click', () => choosePanel(i));
     tab.addEventListener('keydown', event => {
       const next = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1}[event.key];
       if (next === undefined) return;
       event.preventDefault();
       const index = (next + tabs.length) % tabs.length;
-      select(index);
+      choosePanel(index);
       tabs[index].focus();
     });
   });
@@ -87,7 +93,7 @@ function syncHash() {
     select(index);
     document.querySelector('#tour').scrollIntoView();
   }
-  language.hash = ['tour', 'start', 'faq', 'evidence'].includes(id) || index >= 0 ? id : '';
+  language.hash = ['tour', 'start', 'faq', 'evidence', 'workflow', 'personal', 'project', 'improve', 'results', 'sharing'].includes(id) || index >= 0 ? id : '';
 }
 syncHash();
 window.addEventListener('hashchange', syncHash);

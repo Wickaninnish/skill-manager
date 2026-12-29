@@ -40,8 +40,9 @@ class TestPages(unittest.TestCase):
         with patch.object(site, "DEST", cls.root):
             site.build()
         cls.pages = {
-            site.URL + folder: Document(cls.root / folder / "index.html")
-            for folder in ("", "en/", "guides/codex-skills/", "en/guides/codex-skills/")
+            site.URL + prefix + route: Document(cls.root / prefix / route / "index.html")
+            for prefix in ("", "en/")
+            for route in ("", "guides/codex-skills/", "guides/skill-workflow/")
         }
 
     def test_canonical_translations_and_sitemap(self):
@@ -52,13 +53,35 @@ class TestPages(unittest.TestCase):
                 links = [a for tag, a in doc.tags if tag == "link"]
                 self.assertEqual([a["href"] for a in links if a["rel"] == "canonical"], [url])
                 localized = {a["hreflang"]: a["href"] for a in links if "hreflang" in a}
-                suffix = "guides/codex-skills/" if "guides/" in url else ""
+                suffix = url.removeprefix(site.URL).removeprefix("en/")
                 self.assertEqual(localized["zh-Hans"], site.URL + suffix)
                 self.assertEqual(localized["en"], site.URL + "en/" + suffix)
                 self.assertEqual(localized["x-default"], localized["zh-Hans"])
                 self.assertEqual(localized[doc.values("html", "lang")[0]], url)
                 self.assertEqual(doc.data_blocks[0]["url"], url)
                 self.assertEqual(sum(t == "h1" for t, _ in doc.tags), 1)
+
+    def test_workflow_and_troubleshooting_are_reachable(self):
+        for prefix in ("", "en/"):
+            url = site.URL + prefix
+            links = {urljoin(url, href) for href in self.pages[url].values("a", "href")}
+            self.assertIn(url + "guides/codex-skills/", links)
+            self.assertIn(url + "guides/skill-workflow/", links)
+            article = self.pages[url + "guides/skill-workflow/"]
+            images = {
+                urljoin(url + "guides/skill-workflow/", src) for src in article.values("img", "src")
+            }
+            self.assertIn(site.URL + "assets/project.png", images)
+            self.assertIn(site.URL + "assets/review.png", images)
+            self.assertIn(site.URL + "assets/outcomes.png", images)
+            self.assertEqual(
+                article.values("h2", "id"), ["personal", "project", "improve", "sharing"]
+            )
+            self.assertEqual(
+                [a["aria-controls"] for t, a in self.pages[url].tags if a.get("role") == "tab"],
+                ["library", "health", "usage", "team"],
+            )
+            self.assertEqual(len(self.pages[url].data_blocks[0]["mainEntity"]["featureList"]), 4)
 
     def test_references_and_tab_targets(self):
         ids = {url: [a["id"] for _, a in doc.tags if "id" in a] for url, doc in self.pages.items()}

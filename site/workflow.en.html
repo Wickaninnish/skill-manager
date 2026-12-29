@@ -1,0 +1,42 @@
+<article class="guide">
+  <a class="inline" href="${home_path}#tour"><svg aria-hidden="true"><use href="#back"/></svg>Feature tour</a>
+  <h1>From a personal skill to a team release</h1>
+  <p class="lead">You maintain a skill called <code>release</code>. Most projects just need a build. Your Windows project also needs someone to extract the portable app, launch it and check its version. How do you keep the general skill, use a custom copy here and share the change once it works?</p>
+  <p>This walkthrough uses Skill Manager 2.2.0 with a sample project, tasks, ratings and a prepared review. The desktop interface is in Chinese. You can use any of the four features independently.</p>
+
+  <h2 id="personal">Personal library · Compare both packages</h2>
+  <p>In 我的技能 (My skills), press <kbd>Ctrl</kbd> + <kbd>K</kbd> and search for <code>release</code>. Double-click the result to compare sources, versions and files. Say the personal folder holds your general skill and the project folder has a Windows variant. Keep both.</p>
+  <p>If the project folder is missing, open 平台目录 → 扫描项目 (Scan projects). To add a new skill, preview a folder, ZIP or Git repository. Save the package to the local library or choose where to install it.</p>
+  <p>Need the general version in Claude Code too? Select the writable source and click 同步 (Sync). Choose the target directory and check the preview for <code>SKILL.md</code>, scripts and references before confirming. If an unmanaged copy already exists there, compare the files first. <a href="${home_path}#library">See the library</a></p>
+
+  <h2 id="project">Project controls · Choose the Windows copy</h2>
+  <p>Select the Windows project and press <kbd>F5</kbd> to refresh the Codex inventory. Use 技能体检 (Health check) to find conflicting enabled copies and missing references. If files are missing, <a href="$guide_path">compare and repair the packages</a>. If you need both variants, choose one for this project.</p>
+  <p>Select the Windows copy and click 只用这份 (Use only this copy). In CLI 启动方案 (Launch profiles), check that the project source is enabled and the general copy is disabled. Choose 核对并保存 (Verify and save), then 按方案启动 CLI (Launch with profile). Only the new Codex CLI window uses this profile. Existing sessions, global settings and the other copy stay intact.</p>
+  <a class="screen" href="${root}assets/project.png" data-preview="$tab_health"><img src="${root}assets/project.png" width="1150" height="670" alt="$alt_project"></a>
+  <p>After a build, open 能力进化 → 读取历史 (Read history). Confirm the project and scope. In 技能表现 → 核对任务 (Review tasks), look for a read of the instructions at that path or a script run from the package. <a href="$guide_path#evidence">What counts as evidence of use?</a></p>
+
+  <h2 id="improve">Skill improvement · Learn from a missed step</h2>
+  <p>Two deliveries came back with the same problem. Tests passed, yet the extracted app still displayed the old version. Mark both tasks 需返工 (Needs rework), explain why, and find accepted tasks that used the same source.</p>
+  <p>改进建议 (Suggestions) offers four ways to reuse what you learn. Save a <strong>project tip</strong> for a local convention, <strong>recommend a skill</strong> that already works, or <strong>create a skill</strong> for a recurring process. This time the instructions missed a step, so choose <strong>edit an existing skill</strong>.</p>
+  <h3>Check the proposed change</h3>
+  <p>Edit a draft locally or request a Codex review under 技能表现 (Skill performance). In 审阅改动 (Review changes), check the cited tasks and the original text. It only asked for tests and a portable build. The draft adds a step to extract the ZIP into a fresh folder, run the app, verify the version and stop delivery on a mismatch.</p>
+  <a class="screen" href="${root}assets/review.png" data-preview="Review changes"><img src="${root}assets/review.png" width="1244" height="858" alt="$alt_review"></a>
+  <p>Check both proposed test cases. A matching version should produce a record of the check. A mismatch should stop delivery. Inspect the diff and affected packages, then confirm the write to the Windows copy. These cases still need to be run. They do not count as accepted tasks.</p>
+  <h3 id="results">Should you keep the change?</h3>
+  <p>After later deliveries, read history again and rate the results. Open 改进历史 → 验证效果 (Verify results) to compare similar tasks for the same source and the corresponding versions.</p>
+  <div class="comparison">
+    <div><span>Before · 4 rated tasks</span><strong>2 accepted, 2 needed rework</strong></div>
+    <div><span>After · 3 rated tasks</span><strong>2 accepted, 1 needed rework</strong></div>
+  </div>
+  <a class="screen" href="${root}assets/outcomes.png" data-preview="Verify results"><img src="${root}assets/outcomes.png" width="812" height="675" loading="lazy" alt="$alt_outcomes"></a>
+  <p>One more task after the change is awaiting a rating and is excluded. A trend requires at least three comparable, manually rated tasks on each side. Here both groups have two accepted tasks. This small example cannot establish that the edit helped. Keep observing or undo it in 改进历史 (Change history).</p>
+
+  <h2 id="sharing">Team sharing · Ask a teammate to test it</h2>
+  <p>When the Windows version is ready to share, submit that package under 团队技能 (Team skills). Another member checks the differences from the previous release, rule checks and pending tests. They can try an archive with the wrong version and verify that delivery stops. Submitters cannot sign off on their own tests or approve their own releases.</p>
+  <p>After approval, members preview the release and choose an installation folder. Administrators can change the current version, withdraw a release and inspect the audit log. Switching the team version leaves existing local installations alone. Members who need to roll back select the version to install.</p>
+  <p>To rehearse submission, testing, approval and installation without a server, choose 团队技能 → 体验示例团队 (Sample team). The screenshot shows the built-in examples. <a href="$repo/blob/main/docs/team.md">Set up a local, LAN or standalone team service (中文)</a></p>
+  <a class="screen" href="${root}assets/team-review.png" data-preview="$tab_team"><img src="${root}assets/team-review.png" width="1250" height="769" loading="lazy" alt="$alt_team"></a>
+  <h3>What leaves my computer?</h3>
+  <p>Package diagnostics and local suggestions need no model. Background learning and automatic review are off by default. Preview the material before a manual review. If enabled, automatic review can send eligible task and skill excerpts while idle. Model reviews use Codex CLI signed in with ChatGPT and can count against your quota. Team submissions are separate. Joining a team does not upload personal conversations.</p>
+  <div class="guide-end"><a class="btn primary" href="${home_path}#start">Download and run</a><a class="inline" href="$manual">User manual (中文) <svg aria-hidden="true"><use href="#up-right"/></svg></a></div>
+</article>

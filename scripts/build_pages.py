@@ -27,8 +27,21 @@ ASSETS = (
     "brands/opencode.svg",
     "brands/qoder-color.svg",
 )
-IMAGES = ("logo", "library", "health", "performance", "team-review")
-ROUTES = {"home": "", "codex": "guides/codex-skills/"}
+IMAGES = (
+    "logo",
+    "library",
+    "health",
+    "project",
+    "performance",
+    "team-review",
+    "review",
+    "outcomes",
+)
+ROUTES = {
+    "home": "",
+    "codex": "guides/codex-skills/",
+    "workflow": "guides/skill-workflow/",
+}
 LANGS = {"zh": ("zh-Hans", "zh_CN", ""), "en": ("en", "en_US", "en/")}
 
 
@@ -52,7 +65,7 @@ def page(name: str, lang: str) -> str:
     canonical = URL + location
     labels = json.loads((SOURCE / f"{lang}.json").read_text(encoding="utf8"))
     title, description = labels.pop(name)
-    image = "library" if name == "home" else "health"
+    image = {"home": "library", "codex": "health", "workflow": "review"}[name]
     social_image = f"{URL}assets/{image}.png"
     software = {
         "@type": "SoftwareApplication",
@@ -66,7 +79,10 @@ def page(name: str, lang: str) -> str:
         "downloadUrl": DOWNLOAD,
         "releaseNotes": RELEASE,
         "sameAs": REPO,
-        "screenshot": URL + "assets/library.png",
+        "screenshot": [
+            f"{URL}assets/{shot}.png" for shot in ("library", "project", "review", "team-review")
+        ],
+        "featureList": labels["features"],
     }
     data = {
         "@context": "https://schema.org",
@@ -84,6 +100,7 @@ def page(name: str, lang: str) -> str:
         "root": root,
         "home_path": home,
         "guide_path": home + ROUTES["codex"],
+        "workflow_path": home + ROUTES["workflow"],
         "other_path": root + LANGS[other][2] + route,
         "other_lang": LANGS[other][0],
         "lang": code,
@@ -103,10 +120,8 @@ def page(name: str, lang: str) -> str:
         "download": DOWNLOAD,
         "manual": REPO + "/blob/main/" + ("README.en.md" if lang == "en" else "docs/desktop.md"),
     }
-    if name == "home":
-        body = render("home.html", **fields)
-    else:
-        body = render(f"codex.{lang}.html", **fields)
+    template = "home.html" if name == "home" else f"{name}.{lang}.html"
+    body = render(template, **fields)
     save(location + "index.html", render("layout.html", body=body, **fields))
     return canonical
 

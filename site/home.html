@@ -13,7 +13,7 @@
     <p>$subtitle</p>
     <div class="actions">
       <a class="btn primary" href="$download"><svg aria-hidden="true"><use href="#windows"/></svg>$download_label</a>
-      <a class="btn secondary" href="$manual"><svg aria-hidden="true"><use href="#book"/></svg>$manual_label</a>
+      <a class="btn secondary" href="$workflow_path"><svg aria-hidden="true"><use href="#book"/></svg>$case_label</a>
     </div>
     <div class="spec">$portable</div>
   </div>
@@ -31,14 +31,14 @@
       <figcaption><h2>$title_library</h2><p>$text_library</p></figcaption>
     </figure>
     <figure id="health">
-      <a class="screen" href="${root}assets/health.png" data-preview="$tab_health">
-        <img src="${root}assets/health.png" width="1250" height="738" loading="lazy" alt="$alt_health">
+      <a class="screen" href="${root}assets/project.png" data-preview="$tab_health">
+        <img src="${root}assets/project.png" width="1150" height="670" loading="lazy" alt="$alt_project">
       </a>
       <figcaption><h2>$title_health</h2><p>$text_health</p></figcaption>
     </figure>
     <figure id="usage">
-      <a class="screen" href="${root}assets/performance.png" data-preview="$tab_usage">
-        <img src="${root}assets/performance.png" width="1263" height="738" loading="lazy" alt="$alt_usage">
+      <a class="screen" href="${root}assets/review.png" data-preview="$tab_usage">
+        <img src="${root}assets/review.png" width="1244" height="858" loading="lazy" alt="$alt_review">
       </a>
       <figcaption><h2>$title_usage</h2><p>$text_usage</p></figcaption>
     </figure>
@@ -53,6 +53,22 @@
   </section>
 </section>
 
+<section class="case" id="workflow">
+  <div class="split">
+    <div>
+      <h2>$workflow_title</h2>
+      <p>$workflow_intro</p>
+      <a class="inline" href="$workflow_path">$case_link <svg aria-hidden="true"><use href="#next"/></svg></a>
+    </div>
+    <dl>
+      <div><dt><a href="$workflow_path#personal">$tab_library</a></dt><dd>$library_ex</dd></div>
+      <div><dt><a href="$workflow_path#project">$tab_health</a></dt><dd>$health_ex</dd></div>
+      <div><dt><a href="$workflow_path#improve">$tab_usage</a></dt><dd>$usage_ex</dd></div>
+      <div><dt><a href="$workflow_path#sharing">$tab_team</a></dt><dd>$team_ex</dd></div>
+    </dl>
+  </div>
+</section>
+
 <section class="start" id="start">
   <div class="split">
     <div>
@@ -65,7 +81,7 @@
       <li><h3>$step_one</h3><p>$extract</p></li>
       <li><h3>$step_two</h3><p>$scan</p></li>
       <li><h3>$step_three</h3><p>$compare</p>
-        <a class="inline" href="$guide_path">$read_guide <svg aria-hidden="true"><use href="#next"/></svg></a>
+        <a class="inline" href="$manual">$manual_label <svg aria-hidden="true"><use href="#next"/></svg></a>
       </li>
     </ol>
   </div>
@@ -75,9 +91,11 @@
   <div><h2>$faq_title</h2><a class="inline" href="$manual">$manual_label <svg aria-hidden="true"><use href="#up-right"/></svg></a></div>
   <div>
     <details><summary>$q_system</summary><p>$a_system</p></details>
-    <details><summary>$q_sync</summary><p>$a_sync</p></details>
+    <details><summary>$q_sync</summary><p>$a_sync</p><a class="inline" href="$guide_path">$read_guide <svg aria-hidden="true"><use href="#next"/></svg></a></details>
     <details><summary>$q_use</summary><p>$a_use</p><a href="$guide_path#evidence" class="inline">$evidence <svg aria-hidden="true"><use href="#next"/></svg></a></details>
     <details><summary>$q_data</summary><p>$a_data</p></details>
+    <details><summary>$q_auto</summary><p>$a_auto</p></details>
+    <details><summary>$q_team</summary><p>$a_team</p><a class="inline" href="$repo/blob/main/docs/team.md">$team_link <svg aria-hidden="true"><use href="#up-right"/></svg></a></details>
     <details><summary>$q_undo</summary><p>$a_undo</p></details>
   </div>
 </section>
