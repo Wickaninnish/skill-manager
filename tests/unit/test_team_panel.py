@@ -189,6 +189,69 @@ def team(tmp_path):
     settle()
 
 
+def test_published_detail_displays_original_manual_evidence_next_to_latest_reevaluation(team):
+    def suite(kind, value):
+        team.call(
+            "admin",
+            "suite",
+            slug="report",
+            cases=[dict(kind=kind, value=value)],
+            revision=team.call("admin", "snapshot")["team"]["revision"],
+        )
+
+    suite("manual", "请复核日期")
+    draft = team.submit()
+    checked = team.call(
+        "reviewer",
+        "attest",
+        id=draft["id"],
+        revision=draft["revision"],
+        index=0,
+        passed=True,
+        comment="已按原规则复核日期",
+    )["release"]
+    old = team.call(
+        "reviewer",
+        "review",
+        id=checked["id"],
+        revision=checked["revision"],
+        approve=True,
+        comment="初次审批通过",
+    )["release"]
+    suite("contains", "核对日期")
+    new = team.publish("2.0", old["id"])
+    for version, other in ((old, new), (new, old)):
+        row = team.call("admin", "detail", id=version["id"])["release"]
+        team.call(
+            "admin",
+            "promote",
+            id=row["id"],
+            revision=row["revision"],
+            base=other["id"],
+            comment="静态复核后切换",
+        )
+    holder = team.panel("reader")
+    data = team.call("reader", "detail", id=old["id"])
+    dialog = ReleaseDetails(holder, data)
+    try:
+        dialog.show()
+        click(dialog.tabs["评测结果"])
+        original, later = dialog.body.toPlainText().split("最近切版重评")
+        assert "批准时评测" in original and "已按原规则复核日期" in original
+        assert "初次审批通过" in original and "请复核日期" in original
+        assert "静态复核后切换" in later and "核对日期" in later
+        assert "已按原规则复核日期" not in later and not dialog.attest.isVisible()
+        data["approval"]["report"] = None
+        dialog.switch("评测结果")
+        assert "未保存批准时的完整评测" in dialog.body.toPlainText()
+        data.pop("approval")
+        data.pop("reevaluation")
+        dialog.switch("评测结果")
+        assert "无法区分批准与后续重评" in dialog.body.toPlainText()
+    finally:
+        dialog.reject()
+
+
 def test_reader_sees_current_release_and_install_receives_exact_version(team, monkeypatch):
     old = team.publish()
     current = team.publish("2.0", old["id"])

@@ -8,6 +8,7 @@ from skill_manager.library.codex_history import Reader, collect
 from skill_manager.library.learning import Learning, destinations, routable, sources, suggestions
 from skill_manager.library.manager import Library
 from skill_manager.library.packages import LibraryError
+from skill_manager.library.paths import long_path
 from skill_manager.library.projects import project_key
 from skill_manager.library.review_queue import background_review
 
@@ -116,8 +117,8 @@ class Learner(QObject):
             or self.reviewing
             or w.pending_check
             or not w.project
-            or not w.project.is_dir()
-            or not (w.lib.folder / "learning.db").is_file()
+            or not long_path(w.project).is_dir()
+            or not long_path(w.lib.folder / "learning.db").is_file()
         ):
             return
         try:
@@ -132,7 +133,7 @@ class Learner(QObject):
             self.job
             or self.reviewing
             or store.project != self.window.project
-            or not store.project.is_dir()
+            or not long_path(store.project).is_dir()
         ):
             return
         observed = sources([r for r in self.window.rows if r.observed], self.window.lib.roots)

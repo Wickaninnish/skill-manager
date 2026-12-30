@@ -1,6 +1,8 @@
 """Drive the real Qt team entry point, preview dialogs and the local change journal."""
 
+import io
 import os
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -396,6 +398,33 @@ def test_preview_keeps_untrusted_text_literal_and_lists_empty_folders(tmp_path, 
     preview = FileList(contents)
     assert preview.text.isReadOnly() and "<b>literal</b>" in preview.text.toPlainText()
     preview.close()
+
+
+def test_review_can_see_executable_bit_only_change_without_running_script(modals):
+    def contents(mode):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as z:
+            z.writestr("SKILL.md", "---\nname: review\ndescription: permission check\n---\nReview.")
+            row = zipfile.ZipInfo("scripts/first.sh")
+            row.create_system = 3
+            row.external_attr = mode << 16
+            z.writestr(row, b"#!/bin/sh\nexit 0\n")
+        return PackageFiles.read(data.getvalue())
+
+    previous = contents(0o100644)
+    current = contents(0o100755)
+    assert current.files == previous.files and current.package.digest != previous.package.digest
+    preview = FileList(current, previous)
+    try:
+        preview.show()
+        index = preview.names.index("scripts/first.sh")
+        preview.grid.setCurrentCell(index, 0)
+        assert preview.grid.item(index, 1).text() == "有改动"
+        assert "POSIX 执行位 111" in preview.hash.text()
+        click(preview.diff)
+        assert "执行位  000 → 111" in preview.text.toPlainText()
+    finally:
+        preview.close()
 
 
 def test_diff_stays_readable_at_unicode_and_binary_boundaries():

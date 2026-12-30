@@ -128,6 +128,24 @@ def verify_module(path, code):
         raise RuntimeError(f"Packaged module does not match the source: {path}")
 
 
+def copy_manuals(target):
+    """Keep package-local help usable without a checkout of the repository."""
+    docs = ROOT / "docs"
+    site = "https://wickaninnish.github.io/skill-manager/"
+    guide = (docs / "desktop.md").read_text(encoding="utf8")
+    for old, new in {
+        "../README.md#下载与启动": site,
+        "codex-skills.md": site + "guides/codex-skills/",
+        "../README.en.md": site + "en/",
+        "team.md#": "团队部署.md#",
+    }.items():
+        guide = guide.replace(f"]({old}", f"]({new}")
+    (target / "使用说明.md").write_text(guide, encoding="utf8")
+    shutil.copyfile(docs / "team.md", target / "团队部署.md")
+    (target / "images").mkdir(exist_ok=True)
+    shutil.copyfile(docs / "images/project.png", target / "images/project.png")
+
+
 def package_files(target):
     """Keep local runtime data and links out of the portable folder."""
     files = {}
@@ -316,8 +334,7 @@ def main():
         check=True,
     )
     component_notices(target, __version__)
-    shutil.copyfile(ROOT / "docs" / "desktop.md", target / "使用说明.md")
-    shutil.copyfile(ROOT / "docs" / "team.md", target / "团队部署.md")
+    copy_manuals(target)
     verify_code(target)
     subprocess.run([str(target / "SkillManager.exe"), "--self-check"], check=True, timeout=60)
     subprocess.run(

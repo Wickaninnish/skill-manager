@@ -9,13 +9,8 @@ from pathlib import Path
 
 from .manager import Row
 from .packages import Package, inspect, key_for, linked, metadata, plugin_path
+from .paths import clean_path as clean_path
 from .storage import protected
-
-
-def clean_path(value: str) -> Path:
-    if value.startswith("\\\\?\\UNC\\"):
-        return Path("\\\\" + value[8:])
-    return Path(value.removeprefix("\\\\?\\"))
 
 
 def listing_path(value: str | Path) -> Path:

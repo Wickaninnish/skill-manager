@@ -21,6 +21,7 @@ from skill_manager.library.availability import Snapshot, Source
 from skill_manager.library.diagnostics import compare, in_package, render_delta
 from skill_manager.library.manager import Library, Row, effective_undos, preview, row_names
 from skill_manager.library.packages import linked
+from skill_manager.library.paths import long_path
 from skill_manager.library.projects import Journal
 from skill_manager.library.sources import CATALOGS, Catalog
 from skill_manager.library.storage import protected
@@ -61,6 +62,7 @@ def scroll(widget, height=125):
 
 def fixed_readonly(path):
     try:
+        path = long_path(path)
         return protected(path) or linked(path) or path.resolve() != path
     except (OSError, RuntimeError):
         return True
@@ -72,7 +74,7 @@ def writable(library: Library) -> dict:
         for rid, root in library.roots.items()
         if root["active"]
         and not root["readonly"]
-        and Path(root["path"]).is_dir()
+        and long_path(Path(root["path"])).is_dir()
         and not fixed_readonly(Path(root["path"]))
     }
 
@@ -207,6 +209,11 @@ def review(parent, plan):
         panel.actions("确认恢复并验证")
     else:
         panel.actions("确认并验证")
+    if plan.client_conflicts:
+        ack = QCheckBox("已核对同名版本的来源，仍保留所选位置")
+        panel.box.insertWidget(panel.box.count() - 1, ack)
+        panel.action.setEnabled(False)
+        ack.toggled.connect(panel.action.setEnabled)
     return panel.exec()
 
 
@@ -376,11 +383,17 @@ class Platforms(Panel):
                 button("扫描用户目录", lambda: self.scan(None), "", "sync"),
                 button("扫描项目…", self.project),
                 button("添加目录…", self.add, "", "plus"),
+                button("核对客户端…", self.probe),
                 None,
                 button("完成", self.accept, "primary"),
             )
         )
         self.render()
+
+    def probe(self):
+        from .platform_check import ClientCheck
+
+        ClientCheck(self, self.lib, getattr(self.parent(), "project", None)).exec()
 
     def render(self):
         self.grid.setRowCount(0)
@@ -397,7 +410,7 @@ class Platforms(Panel):
                 "只读" if readonly else "可管理",
                 MUTED if readonly else TEAL,
             )
-            online = Path(root["path"]).is_dir()
+            online = long_path(Path(root["path"])).is_dir()
             cell(
                 self.grid,
                 i,
@@ -586,7 +599,7 @@ class ImportPanel(Panel):
                     if not path.is_absolute() or not (
                         path.suffix.casefold() == ".zip"
                         or path.name.casefold() == "skill.md"
-                        or path.is_dir()
+                        or long_path(path).is_dir()
                     ):
                         event.ignore()
                         return True

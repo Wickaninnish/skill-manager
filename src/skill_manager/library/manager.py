@@ -20,6 +20,7 @@ from .packages import (
     plugin_path,
     transaction_folder,
 )
+from .paths import children, clean_path, io_path
 from .sources import Candidate, Catalog
 from .storage import Store, change, destination, protected, signature
 
@@ -39,12 +40,13 @@ def standard_roots(home: Path, project: Path | None = None) -> list[tuple[str, P
         ("Codex 兼容", ".codex/skills", False),
         ("Claude Code", ".claude/skills", False),
         ("OpenCode", ".config/opencode/skills", False),
+        ("OpenCode 1 兼容", ".opencode/skills", False),
         ("Qoder", ".qoder/skills", False),
         ("Codex 内置", ".codex/skills/.system", True),
         ("Codex 插件", ".codex/plugins/cache", True),
         ("Claude 插件", ".claude/plugins/cache", True),
     ]
-    found = [(name, home / p, ro) for name, p, ro in specs if (home / p).is_dir()]
+    found = [(name, home / p, ro) for name, p, ro in specs if io_path(home / p).is_dir()]
     if project:
         for name, p in [
             ("Codex", ".agents/skills"),
@@ -52,7 +54,7 @@ def standard_roots(home: Path, project: Path | None = None) -> list[tuple[str, P
             ("OpenCode", ".opencode/skills"),
             ("Qoder", ".qoder/skills"),
         ]:
-            if (project / p).is_dir():
+            if io_path(project / p).is_dir():
                 found.append((f"{name} · {project.name}", project / p, False))
     return found
 
@@ -96,6 +98,7 @@ class Row:
 class Library(Store):
     def __init__(self, folder: Path, home: Path | None = None):
         super().__init__(folder)
+        self.home = (home or Path.home()).resolve()
         self.errors: list[str] = []
         self.recovery_warnings: list[str] = []
         if home and not self.state["discovered"]:
@@ -107,24 +110,26 @@ class Library(Store):
 
     def register(self, name: str, path: Path, readonly: bool = False) -> str:
         path = path.expanduser().absolute()
-        if not name.strip() or not path.is_dir() or path.parent == path:
+        if not name.strip() or not io_path(path).is_dir() or path.parent == path:
             raise LibraryError("请填写平台名称并选择有效的技能父目录")
         real = path.resolve()
         if any(transaction_folder(part) for part in (*path.parts, *real.parts)):
             raise LibraryError("操作原件或暂存目录不能登记为平台，请先核对中断的操作")
-        if real.is_relative_to(self.folder) or self.folder.is_relative_to(real):
+        storage = io_path(self.folder)
+        if io_path(real).is_relative_to(storage) or storage.is_relative_to(io_path(real)):
             raise LibraryError("平台目录与技能仓库不能重叠")
-        if (real / "SKILL.md").exists():
+        if (io_path(real) / "SKILL.md").exists():
             raise LibraryError("请选择包含多个技能文件夹的上级目录")
-        rid = key_for("root", os.path.normcase(str(real)))
+        identity = clean_path(str(real)) if os.name == "nt" else real
+        rid = key_for("root", os.path.normcase(str(identity)))
         if rid in self.roots:
             return rid
         readonly = readonly or protected(path) or protected(real) or path != real or linked(path)
         for root in self.roots.values():
-            other = Path(root["path"]).resolve()
-            if (other.is_relative_to(real) or real.is_relative_to(other)) and not (
-                protected(real) or protected(other)
-            ):
+            other = io_path(Path(root["path"]).resolve())
+            if (
+                other.is_relative_to(io_path(real)) or io_path(real).is_relative_to(other)
+            ) and not (protected(real) or protected(other)):
                 raise LibraryError("该目录与已有平台目录重叠")
         state = deepcopy(self.state)
         state["roots"][rid] = dict(
@@ -134,6 +139,7 @@ class Library(Store):
         return rid
 
     def discover(self, home: Path, project: Path | None = None) -> None:
+        self.home = home.resolve()
         for name, path, readonly in standard_roots(home, project):
             try:
                 self.register(name, path, readonly)
@@ -192,7 +198,7 @@ class Library(Store):
         if any(transaction_folder(part) for part in base.parts):
             self.errors.append(f"已跳过原件或暂存目录 · {base}")
             return
-        if not base.is_dir():
+        if not io_path(base).is_dir():
             self.errors.append(f"{root['name']} 目录离线 · {base}")
             return
         if protected(base):
@@ -209,8 +215,8 @@ class Library(Store):
                     yield here
                     dirs.clear()
         else:
-            for p in base.iterdir():
-                if not p.name.startswith(".") and (p / "SKILL.md").is_file():
+            for p in children(base):
+                if not p.name.startswith(".") and (io_path(p) / "SKILL.md").is_file():
                     yield p
 
     def inventory(self) -> list[Row]:
@@ -228,7 +234,7 @@ class Library(Store):
                 target = Path(root["path"]) / leaf
                 occupied.add(target)
                 try:
-                    if not root["active"] or not target.parent.is_dir():
+                    if not root["active"] or not io_path(target.parent).is_dir():
                         status[rid] = "已停用" if not root["active"] else "离线"
                     elif root["readonly"]:
                         status[rid] = "只读"

@@ -1,5 +1,6 @@
 """The release builder must catch stale binaries and local data before distribution."""
 
+import re
 import runpy
 import zipfile
 from pathlib import Path
@@ -12,6 +13,30 @@ import pytest
 def release():
     script = Path(__file__).resolve().parents[2] / "scripts" / "build_desktop.py"
     return SimpleNamespace(**runpy.run_path(str(script)))
+
+
+def test_portable_manual_links_and_screenshot_survive_relocation(release, tmp_path):
+    target = tmp_path / "技能 manager"
+    target.mkdir()
+    release.copy_manuals(target)
+    guide = (target / "使用说明.md").read_text(encoding="utf8")
+    team = (target / "团队部署.md").read_text(encoding="utf8")
+    assert (target / "images/project.png").read_bytes() == (
+        release.ROOT / "docs/images/project.png"
+    ).read_bytes()
+    for page in (guide, team):
+        for ref in re.findall(r"\]\(([^)]+)\)", page):
+            if ref.startswith(("https://", "#")):
+                continue
+            name, _, anchor = ref.partition("#")
+            file = target / name
+            assert file.resolve().is_relative_to(target.resolve()) and file.is_file(), ref
+            if anchor:
+                assert file.name == "团队部署.md" and "# " + anchor in team
+    site = "https://wickaninnish.github.io/skill-manager/"
+    for path in ("", "guides/codex-skills/", "en/"):
+        assert f"]({site}{path})" in guide
+    assert "](团队部署.md#脚本的执行权限)" in guide
 
 
 @pytest.mark.parametrize(

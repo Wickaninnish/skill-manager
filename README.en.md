@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip"><strong>↓ Download for Windows x64 · v2.2.0</strong></a><br>
-  <a href="README.md">中文说明</a> · <a href="https://wickaninnish.github.io/skill-manager/en/">Website</a> · <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0">Release notes</a> · <a href="docs/desktop.md">User manual (中文)</a>
+  <a href="https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.1/SkillManager-2.2.1-windows-x64.zip"><strong>↓ Download for Windows x64 · v2.2.1</strong></a><br>
+  <a href="README.md">中文说明</a> · <a href="https://wickaninnish.github.io/skill-manager/en/">Website</a> · <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.1">Release notes</a> · <a href="docs/desktop.md">User manual (中文)</a>
 </p>
 
 **Skill Manager** is a Windows desktop app for people who use `SKILL.md` packages across Codex, Claude Code, OpenCode and Qoder. Keep your skills together, choose the right copy for each project, learn from task feedback and share reviewed versions with your team.
@@ -106,17 +106,19 @@ Submit only the skill package you choose. Reviewers check differences, file and 
 
 ## Run the portable Windows app
 
-1. Download the [Windows x64 ZIP](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip) and extract it into a new folder. The portable app includes its own Python runtime. Before upgrading, exit the running app from the system tray and back up `%LOCALAPPDATA%\Skill Manager\library` if you use the default data folder.
+1. Download the [Windows x64 ZIP](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.1/SkillManager-2.2.1-windows-x64.zip) and extract it into a new folder. The portable app includes its own Python runtime. Before upgrading, exit the running app from the system tray and back up `%LOCALAPPDATA%\Skill Manager\library` if you use the default data folder.
 2. Open the `SkillManager` folder and run **`SkillManager.exe`**. Keep `_internal`, `SkillManagerHook` and `SkillManagerTeam` alongside it.
 3. Open **我的技能** (My skills) and press `Ctrl+K` to search. To include a project folder, choose **平台目录 → 扫描项目** (Platform directories → Scan project).
+
+**Upgrading from a previous version.** If you enabled Codex project tips, remove the integration created by Skill Manager from the old installation before moving. Keep the project and learning data, reconnect in the new version and review each hook in Codex. Back up team data and update the desktop app and service together. [Read the upgrade notes](https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.1).
 
 <details>
 <summary>Verify the download in PowerShell</summary>
 
-Run this command in the download folder and compare the output with the [published SHA-256 checksum](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip.sha256).
+Run this command in the download folder and compare the output with the [published SHA-256 checksum](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.1/SkillManager-2.2.1-windows-x64.zip.sha256).
 
 ```powershell
-Get-FileHash .\SkillManager-2.2.0-UI-unified-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\SkillManager-2.2.1-windows-x64.zip -Algorithm SHA256
 ```
 
 </details>

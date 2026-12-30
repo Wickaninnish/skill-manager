@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from .packages import LibraryError, linked
+from .paths import long_path
 
 
 def _package_location() -> tuple[Path, str] | None:
@@ -48,8 +49,8 @@ def _same_package_file(logical: Path, physical: Path) -> bool:
     return (
         not linked(local)
         and physical.resolve(strict=True) == physical
-        and physical.is_file()
-        and logical.samefile(physical)
+        and long_path(physical).is_file()
+        and long_path(logical).samefile(long_path(physical))
     )
 
 

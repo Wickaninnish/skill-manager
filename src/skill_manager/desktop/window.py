@@ -35,6 +35,7 @@ from skill_manager.library.availability import (
 from skill_manager.library.health import order as issue_order
 from skill_manager.library.manager import Library, Row
 from skill_manager.library.packages import plugin_path
+from skill_manager.library.paths import long_path
 from skill_manager.library.projects import Journal
 
 from .codex import CodexProbe
@@ -1071,7 +1072,7 @@ class Window(QMainWindow):
         if switched:
             snapshot = Snapshot(warning="已切换项目，需重新核对")
         units = inventory(self.lib, [r for r in self.rows if not r.observed], snapshot, project)
-        actual = diagnose(units, snapshot.warning, self.lib.errors)
+        actual = diagnose(units, snapshot.warning, self.lib.errors, home=self.home)
         actual.project = project.resolve() if project else None
         record = receipt(plan, actual)
         journal = Journal(self.lib.folder, project)
@@ -1100,7 +1101,7 @@ class Window(QMainWindow):
         try:
             self.has_plan = bool(
                 self.project
-                and (self.lib.folder / "governance.db").exists()
+                and long_path(self.lib.folder / "governance.db").exists()
                 and any(Journal(self.lib.folder, self.project).plan())
             )
         except Exception as exc:
@@ -1449,7 +1450,9 @@ class Window(QMainWindow):
         self.update_filter_bar()
         self.all.setChecked(False)
         self.grid.blockSignals(True)
-        self.grid.setRowCount(0)
+        # Reset Qt's index-widget bookkeeping too. Removing rows alone can leave old
+        # button addresses registered as editors and clear the row on a focus change.
+        self.grid.clearContents()
         self.layout_preview()
         headers = ["", "", "技能名称", "分类", "来源", "版本", "普通 Codex", "检查结果", ""]
         self.grid.setColumnCount(len(headers))

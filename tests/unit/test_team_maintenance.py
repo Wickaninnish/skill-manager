@@ -2,18 +2,114 @@
 
 import hashlib
 import json
+import os
 import sqlite3
+import subprocess
+import sys
+import tempfile
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from skill_manager.library.packages import inspect
+from skill_manager.library.paths import clean_path, io_path
 from skill_manager.team import maintenance as ops
 from skill_manager.team.bundle import pack
 from skill_manager.team.client import LocalClient
+from skill_manager.team.lan import LanService, parse_invite
 from skill_manager.team.protocol import TeamError, encode_bundle
 from skill_manager.team.registry import Registry
 from skill_manager.team.server import main
+
+
+@pytest.fixture
+def deep_folder(tmp_path):
+    with tempfile.TemporaryDirectory(dir=io_path(tmp_path)) as temp:
+        path = clean_path(temp) / "团队 %23 #测试"
+        # Keep > 260 characters without also crossing SQLite's POSIX byte limit.
+        segment = "验收目录 中文空格-0123456789" if os.name == "nt" else "verification 0123456789"
+        while len(str(path)) < 290:
+            path /= segment
+        io_path(path).mkdir(parents=True)
+        yield path
+
+
+def test_deep_team_folder_keeps_sqlite_read_only_and_backup_boundaries(deep_folder, capsys):
+    live = deep_folder / "旧团队"
+    handoff = live / "首次交接"
+    options = ["--data-dir", str(live), "--admin", "王甲", "--token-file", str(handoff)]
+    assert main(["init", *options, "--name", "演示"]) == 0
+    token = io_path(handoff).read_text(encoding="ascii").strip()
+    assert main(["recover-admin", *options]) == 1
+    assert io_path(handoff).read_text(encoding="ascii").strip() == token
+    registry = Registry(live)
+    before = registry.call(token, "snapshot")
+    with registry._connection() as db, pytest.raises(sqlite3.OperationalError):
+        db.execute("UPDATE team SET revision=revision+1")
+    assert registry.call(token, "snapshot") == before
+    with pytest.raises(TeamError):
+        ops.backup(registry, live / "嵌套备份")
+    backup_args = ["--backup-dir", str(deep_folder / "团队备份")]
+    assert main(["backup", "--data-dir", str(live), *backup_args]) == 0
+    restored = deep_folder / "恢复"
+    assert main(["restore", "--data-dir", str(restored), *backup_args]) == 0
+    other = Registry(restored)
+    with pytest.raises(TeamError) as exc:
+        other.call(token, "snapshot")
+    assert exc.value.status == 401
+    new = other.recover_admin("王甲")["token"]
+    assert other.call(new, "snapshot")["team_id"] == before["team_id"]
+    output = capsys.readouterr()
+    assert all(secret not in output.out + output.err for secret in (token, new))
+
+
+def test_deep_team_folder_supports_loopback_invitation_and_certificate(deep_folder):
+    live = Registry(deep_folder / "团队")
+    owner = live.create("演示", "管理员")
+    guest = live.call(owner["token"], "add_member", name="使用者", role="reader")
+    server = LanService(live, "127.0.0.1", 0).start()
+    try:
+        invitation = parse_invite(server.invite(guest["token"], "演示", "使用者"))
+        with closing(invitation.client()) as client:
+            assert client.call("snapshot")["me"] == guest["member"]
+    finally:
+        server.stop()
+    assert not server.running
+
+
+def test_team_self_check_leaves_deep_temp_empty(deep_folder, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(deep_folder))
+    assert main(["--self-check"]) == 0
+    assert not list(io_path(deep_folder).iterdir())
+
+
+@pytest.mark.parametrize(
+    "args,code,channel,expected",
+    [
+        (["--help"], 0, "stdout", "团队服务"),
+        (["serve", "--help"], 0, "stdout", "监听 IP"),
+        (["serve", "--data-dir", "missing"], 1, "stderr", "没有团队数据库"),
+    ],
+)
+def test_team_cli_pipe_preserves_utf8_in_help_and_errors(tmp_path, args, code, channel, expected):
+    src = Path(__file__).resolve().parents[2] / "src"
+    env = dict(
+        os.environ,
+        HOME=str(tmp_path),
+        USERPROFILE=str(tmp_path),
+        PYTHONPATH=str(src),
+        PYTHONIOENCODING="cp936" if os.name == "nt" else "utf8",
+    )
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "skill_manager.team.server", *args],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        timeout=15,
+    )
+    assert result.returncode == code
+    assert expected in getattr(result, channel).decode("utf-8")
 
 
 @pytest.fixture
@@ -124,6 +220,8 @@ def test_recovery_rejects_incomplete_and_inconsistent_sources(team, tmp_path, fa
         "UPDATE members SET active=0",
         "UPDATE releases SET results='[null]'",
         "UPDATE releases SET author_id=0",
+        "UPDATE approved_evaluations SET results='[]'",
+        "UPDATE approved_evaluations SET evaluation=42",
     ],
 )
 def test_snapshot_verifier_refuses_inconsistent_data(team, tmp_path, change):

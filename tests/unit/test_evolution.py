@@ -469,8 +469,10 @@ def test_hook_exact_project_only_approved_and_reversible(setup):
     assert not context_hook.context(store.history(), TITLE)
 
 
-def test_optional_hook_configuration_does_not_overwrite_anything(setup, monkeypatch):
-    project, store, _, _ = setup
+def test_optional_hook_configuration_does_not_overwrite_anything(hook_workspace, monkeypatch):
+    project = hook_workspace / "示例 project"
+    project.mkdir()
+    store = Learning(Library(hook_workspace / "data").folder, project)
     config = hook_config(store)
     assert set(json.loads(config)["hooks"]) == {"UserPromptSubmit"}
     assert json.loads(hook_config(store, True))["hooks"]["PostModelRequest"][0]["hooks"][0]["async"]

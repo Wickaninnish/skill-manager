@@ -21,7 +21,7 @@ from .experience import (
     brief,
 )
 from .learning import location
-from .packages import LibraryError
+from .packages import LibraryError, key_for
 from .rollout import local_events, merge_commands
 from .skill_commands import HEADER_ONLY, check_signals, literal_evidence, shell_text
 
@@ -376,5 +376,22 @@ def collect(client, store, known, previous, cancel, *, now=None, automatic=False
         message += " · 仅覆盖部分历史"
     if limited:
         message += f" · {len(limited)} 轮本地证据不足，已有记录保留"
-    store.ingest(tasks, seen, known, previous, message, now, limited=limited, attempted=attempted)
+    # A batch limit can defer an already listed session. A new revision, a
+    # different rollout, or a live thread must not inherit that observation.
+    sessions = {
+        tid: key_for(tid, str(updated), thread["source"], str(thread.get("path") or ""))
+        for tid, (thread, updated, active) in pending.items()
+        if not active
+    }
+    store.ingest(
+        tasks,
+        seen,
+        known,
+        previous,
+        message,
+        now,
+        limited=limited,
+        attempted=attempted,
+        sessions=sessions,
+    )
     return message

@@ -13,6 +13,8 @@ from pathlib import Path
 
 import yaml
 
+from .paths import io_path, long_path
+
 MAX_BYTES = 128 * 1024 * 1024
 MAX_FILES = 6000
 
@@ -28,7 +30,7 @@ def key_for(*parts: str) -> str:
 def linked(path: Path) -> bool:
     # A dangling NTFS junction is neither exists() nor is_symlink().
     try:
-        info = path.lstat()
+        info = long_path(path).lstat()
     except (FileNotFoundError, NotADirectoryError):
         return False
     return stat.S_ISLNK(info.st_mode) or bool(
@@ -77,7 +79,7 @@ def plugin_path(folder: Path) -> Path | None:
 def metadata(
     folder: Path, *, plugin_preview: bool = False, require_name: bool = False
 ) -> tuple[str, str, str]:
-    doc = folder / "SKILL.md"
+    doc = io_path(folder) / "SKILL.md"
     if doc.stat().st_size > 1024 * 1024:
         raise LibraryError("SKILL.md 超过 1 MB")
     raw = doc.read_text(encoding="utf-8-sig")
@@ -115,6 +117,7 @@ def metadata(
 
 
 def files(folder: Path, *, source: bool = False) -> list[Path]:
+    folder = io_path(folder)
     if linked(folder) or not folder.is_dir():
         raise LibraryError(f"只支持普通技能目录 {folder}")
     result = []
@@ -145,8 +148,27 @@ def files(folder: Path, *, source: bool = False) -> list[Path]:
     return sorted(result, key=lambda p: p.as_posix())
 
 
-def digest(folder: Path, *, source: bool = False) -> str:
+def executable_bits(mode: int) -> int:
+    """Windows file suffixes never imply an author-granted POSIX permission."""
+    return mode & 0o111 if os.name == "posix" and stat.S_ISREG(mode) else 0
+
+
+def permission_digest(content: str, executable: dict[str, int]) -> str:
+    """Bind explicit execution bits to the byte digest. Plain packages keep their old ID."""
+    if not executable:
+        return content
+    value = hashlib.sha256(b"skill-manager:exec:v1\0" + bytes.fromhex(content))
+    for name, bits in sorted(executable.items()):
+        if type(bits) is not int or not bits or bits & ~0o111:
+            raise LibraryError("执行权限无效")
+        value.update(name.encode() + b"\0" + bytes([bits]))
+    return value.hexdigest()
+
+
+def digest_info(folder: Path, *, source: bool = False) -> tuple[str, dict[str, int]]:
+    folder = io_path(folder)
     h = hashlib.sha256()
+    executable = {}
     for rel in files(folder, source=source):
         h.update(rel.as_posix().encode() + b"\0")
         if (folder / rel).is_dir():
@@ -154,8 +176,16 @@ def digest(folder: Path, *, source: bool = False) -> str:
             continue
         h.update(b"F")
         with (folder / rel).open("rb") as stream:
+            if os.name == "posix":
+                bits = executable_bits(os.fstat(stream.fileno()).st_mode)
+                if bits:
+                    executable[rel.as_posix()] = bits
             h.update(hashlib.file_digest(stream, "sha256").digest())
-    return h.hexdigest()
+    return h.hexdigest(), executable
+
+
+def digest(folder: Path, *, source: bool = False) -> str:
+    return permission_digest(*digest_info(folder, source=source))
 
 
 def inspect(folder: Path, *, source: bool = False, plugin_preview: bool = False) -> Package:
@@ -168,7 +198,7 @@ def inspect(folder: Path, *, source: bool = False, plugin_preview: bool = False)
 def inspect_copy(folder: Path, expected: Package, *, warehouse=False) -> tuple[Package, str]:
     """Keep repository metadata separate from evidence about an unverified copy."""
     try:
-        if linked(folder) or folder.resolve() != folder:
+        if linked(folder) or io_path(folder).resolve() != io_path(folder):
             raise LibraryError("技能路径包含链接，跳过内容检查")
         actual = inspect(folder)
         if actual.digest == expected.digest:
@@ -179,6 +209,7 @@ def inspect_copy(folder: Path, expected: Package, *, warehouse=False) -> tuple[P
 
 
 def copy_package(src: Path, dst: Path, expected: str, *, source: bool = False) -> None:
+    src, dst = io_path(src), io_path(dst)
     dst.mkdir()
     for rel in files(src, source=source):
         if (src / rel).is_dir():
@@ -192,17 +223,24 @@ def copy_package(src: Path, dst: Path, expected: str, *, source: bool = False) -
 
 def difference(old: Path, new: Path) -> str:
     """Bounded, text-only preview, including scripts and references."""
+    old, new = io_path(old), io_path(new)
     a = {p for p in files(old) if (old / p).is_file()}
     b = {p for p in files(new, source=True) if (new / p).is_file()}
     sections = []
     for rel in sorted(a | b, key=lambda p: (p.name != "SKILL.md", p.as_posix())):
         left = (old / rel).read_bytes() if rel in a else None
         right = (new / rel).read_bytes() if rel in b else None
-        if left == right:
+        old_bits = executable_bits((old / rel).stat().st_mode) if rel in a else 0
+        new_bits = executable_bits((new / rel).stat().st_mode) if rel in b else 0
+        if left == right and old_bits == new_bits:
             continue
         action = "新增" if left is None else "移除" if right is None else "修改"
         sections.append(f"{action}  {rel.as_posix()}")
-        if len(left or b"") + len(right or b"") > 80_000:
+        if old_bits != new_bits:
+            sections.append(f"执行位  {old_bits:03o} → {new_bits:03o}")
+        if left == right:
+            sections.append("仅执行位改变")
+        elif len(left or b"") + len(right or b"") > 80_000:
             sections.append("（大文件，省略内容）")
         else:
             try:

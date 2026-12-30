@@ -458,7 +458,19 @@ def test_four_real_clients_publish_approve_install_and_revoke(initialized, tmp_p
             "review", id=ident, revision=reviewed["revision"], approve=True, comment="同意发布"
         )["release"]
         assert reader.call("snapshot")["releases"][0] == published
-        assert reader.call("detail", id=ident)["attestations"][0]["actor"] == "reviewer"
+        detail = reader.call("detail", id=ident)
+        assert detail["attestations"][0]["actor"] == "reviewer"
+        assert detail["approval"]["report"]["attestations"] == detail["attestations"]
+        # Legacy HTTP clients validate an exact v1 schema. Without opt-in they retain it.
+        status, old = rpc(
+            registry,
+            "detail",
+            token=owner["token"],
+            body=json_bytes({"_team": owner["team_id"], "id": ident}),
+        )
+        assert status == 200 and old == {
+            k: v for k, v in detail.items() if k not in ("approval", "reevaluation")
+        }
         downloaded = reader.call("download", id=ident, digest=published["digest"])
         assert decode_bundle(downloaded["bundle"]) == packed
         person = reader.call("snapshot")["me"]

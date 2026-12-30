@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip"><strong>↓ 下载 Windows x64 便携版 · v2.2.0</strong></a><br>
+  <a href="https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.1/SkillManager-2.2.1-windows-x64.zip"><strong>↓ 下载 Windows x64 便携版 · v2.2.1</strong></a><br>
   <a href="https://wickaninnish.github.io/skill-manager/">项目官网</a>
-  &nbsp; · &nbsp; <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.0">更新说明</a>
+  &nbsp; · &nbsp; <a href="https://github.com/Wickaninnish/skill-manager/releases/tag/v2.2.1">更新说明</a>
   &nbsp; · &nbsp; <a href="docs/desktop.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/team.md">团队部署</a>
 </p>
@@ -100,17 +100,19 @@ Skill Manager 可以扫描、比较和同步四个平台的 `SKILL.md` 技能包
 
 ## 下载与启动
 
-1. 下载 [Windows x64 便携包](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip)，完整解压到新目录。无需安装 Python。升级前请从托盘退出旧版并[备份本地数据](docs/desktop.md#资料与恢复)。
+1. 下载 [Windows x64 便携包](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.1/SkillManager-2.2.1-windows-x64.zip)，完整解压到新目录。无需安装 Python。升级前请从托盘退出旧版并[备份本地数据](docs/desktop.md#资料与恢复)。
 2. 打开 `SkillManager` 文件夹，双击 **`SkillManager.exe`**。保留同级的 `_internal`、`SkillManagerHook` 和 `SkillManagerTeam` 文件夹。
 3. 在「我的技能」查看自动识别的技能，或点「平台目录 → 扫描项目」。要体验复盘，选择已有 Codex 工作记录的项目，在「能力进化」点击「读取历史」。要体验团队流程，可直接进入「团队技能 → 体验示例团队」。
+
+**从旧版升级。** 如果已接入 Codex 项目提示，更换路径前请用旧版移除由本工具创建的接入。保留原项目和学习库，用新版重新接入并在 Codex 里逐项审阅。团队用户请先备份并配套升级桌面端和服务端。[查看 2.2.1 更新与迁移说明](docs/release-2.2.1.md)
 
 <details>
 <summary>核对下载文件的 SHA-256</summary>
 
-在下载目录打开 PowerShell，运行下方命令，将结果与 [SHA-256 校验文件](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.0/SkillManager-2.2.0-UI-unified-windows-x64.zip.sha256) 中的摘要对照。
+在下载目录打开 PowerShell，运行下方命令，将结果与 [SHA-256 校验文件](https://github.com/Wickaninnish/skill-manager/releases/download/v2.2.1/SkillManager-2.2.1-windows-x64.zip.sha256) 中的摘要对照。
 
 ```powershell
-Get-FileHash .\SkillManager-2.2.0-UI-unified-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\SkillManager-2.2.1-windows-x64.zip -Algorithm SHA256
 ```
 
 </details>

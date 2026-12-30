@@ -34,6 +34,7 @@ from .packages import (
     inspect_copy,
     key_for,
 )
+from .paths import io_path
 from .storage import change, destination
 
 
@@ -42,6 +43,7 @@ class Draft(Library):
 
     def __init__(self, lib):
         self.folder, self.db, self.objects = lib.folder, lib.db, lib.objects
+        self.home = lib.home
         self.errors = []
         self.pending = None
         self.reload()
@@ -96,7 +98,7 @@ class Draft(Library):
             if not rid or target.readonly or target.managed or not target.digest:
                 raise LibraryError("目标已变更或受保护，无法补齐文件")
             leaf = target.path.name
-            with tempfile.TemporaryDirectory(dir=self.folder) as temporary:
+            with tempfile.TemporaryDirectory(dir=io_path(self.folder)) as temporary:
                 package = Path(temporary) / leaf
                 copy_package(target.path, package, target.digest)
                 for goal in additions:
@@ -215,7 +217,9 @@ def verify_files(checks, actual):
 def scan(lib, snapshot, project):
     snapshot = snapshot.for_project(project)
     rows = lib.inventory()
-    report = diagnose(inventory(lib, rows, snapshot, project), snapshot.warning, lib.errors)
+    report = diagnose(
+        inventory(lib, rows, snapshot, project), snapshot.warning, lib.errors, home=lib.home
+    )
     report.project = project.resolve() if project else None
     return report
 
@@ -227,10 +231,12 @@ def affected(old, new):
     if old and new and old.body != new.body:
         notes.append("主指令变化")
     if new:
-        paths = {p.as_posix() for p in files(new.source) if (new.source / p).is_file()}
+        paths = {p.as_posix() for p in files(new.source) if (io_path(new.source) / p).is_file()}
         previous = set()
-        if old and old.digest and old.source.is_dir():
-            previous = {p.as_posix() for p in files(old.source) if (old.source / p).is_file()}
+        if old and old.digest and io_path(old.source).is_dir():
+            previous = {
+                p.as_posix() for p in files(old.source) if (io_path(old.source) / p).is_file()
+            }
         for p in sorted(paths - previous):
             if p.startswith("scripts/") or p.endswith(
                 (".py", ".ps1", ".cmd", ".sh", ".js", ".exe")
@@ -251,6 +257,7 @@ class Plan:
     goals: list[RepairGoal]
     batch: bool
     host_evidence: tuple
+    client_conflicts: int = 0
 
     @property
     def title(self):
@@ -395,14 +402,27 @@ def prepare(lib, snapshot, project, action, *args, **kwargs):
             units[uid] = replace(u, owner=owner, managed=True, problem=problem)
     if preview:
         details.extend(["", "SKILL.md 变更预览", preview])
-    predicted = diagnose(units, snapshot.warning, draft.errors)
+    predicted = diagnose(units, snapshot.warning, draft.errors, home=draft.home)
     predicted.project = before.project
+    updated = {
+        os.path.normcase(str(Path(state["roots"][w["root"]]["path"]) / w["leaf"]))
+        for w in writes
+        if w["new"]
+    }
+    notes = []
+    client_conflicts = 0
+    for issue in predicted.issues:
+        if issue.rule in {"client-ambiguity", "client-alias"} and updated.intersection(issue.ids):
+            notes.extend((issue.title, issue.evidence, issue.advice, ""))
+            client_conflicts += issue.rule == "client-ambiguity"
+    details[:0] = notes
     # Candidate availability is a hypothetical scenario, never a runtime observation.
     incoming = {k for k, u in units.items() if k not in before.units and not u.warehouse}
     if incoming:
         simulated = diagnose(
             {k: replace(u, state="已启用") if k in incoming else u for k, u in units.items()},
             snapshot.warning,
+            home=draft.home,
         )
         observed = {i.identity for i in predicted.issues}
         for i in simulated.issues:
@@ -423,6 +443,7 @@ def prepare(lib, snapshot, project, action, *args, **kwargs):
         goals,
         batch,
         host_evidence,
+        client_conflicts,
     )
 
 

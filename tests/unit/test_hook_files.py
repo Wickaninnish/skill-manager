@@ -1,6 +1,8 @@
 """Local hook configuration transactions with disposable projects and runtimes."""
 
 import json
+import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,8 +14,8 @@ from skill_manager.library.packages import LibraryError, linked
 
 
 @pytest.fixture
-def store(tmp_path, monkeypatch):
-    home, project, data = (tmp_path / n for n in ("home", "my project", "data"))
+def store(hook_workspace, monkeypatch):
+    home, project, data = (hook_workspace / n for n in ("home", "my project", "data"))
     for folder in (home, project, data):
         folder.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
@@ -21,12 +23,108 @@ def store(tmp_path, monkeypatch):
     return Learning(data, project)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Codex runs Windows command hooks in PowerShell")
+@pytest.mark.parametrize("usage", [False, True])
+@pytest.mark.parametrize(
+    ("folder", "operator"), [("工具 目录", False), ("工具 目录", True), ("工具", False)]
+)
+def test_windows_hook_replaces_only_an_exact_legacy_config_after_removal(
+    store, hook_workspace, monkeypatch, usage, folder, operator
+):
+    install = hook_workspace / folder
+    runner = install / "SkillManagerHook" / "SkillManagerHook.exe"
+    runner.parent.mkdir(parents=True)
+    runner.touch()
+    monkeypatch.setattr(
+        hooks, "sys", SimpleNamespace(frozen=True, executable=str(install / "app.exe"))
+    )
+    command = subprocess.list2cmdline([str(runner), str(store.path), store.scope])
+    handler = {"type": "command", "command": ("& " if operator else "") + command, "timeout": 2}
+    groups = {"UserPromptSubmit": [{"hooks": [handler]}]}
+    if usage:
+        groups["PostModelRequest"] = [{"hooks": [{**handler, "async": True}]}]
+    legacy = json.dumps({"hooks": groups}, ensure_ascii=False, indent=2)
+    target = hooks.hook_target(store)
+    target.parent.mkdir()
+    target.write_bytes(legacy.encode())
+    current = hooks.hook_config(store, usage, match_existing=False)
+    assert current != legacy and target.read_bytes() == legacy.encode()
+    assert hooks.hook_config(store, usage) == legacy
+    hooks.change_hook(store, legacy, remove=True)
+    replacement = hooks.hook_config(store, usage)
+    assert current == replacement
+    for group in json.loads(replacement)["hooks"].values():
+        item = group[0]["hooks"][0]
+        assert item["command"] == ("& " if command.startswith('"') else "") + command
+        assert item["timeout"] == 8
+    with pytest.raises(LibraryError):
+        hooks.change_hook(store, legacy)
+    hooks.change_hook(store, replacement)
+    assert target.read_bytes() == replacement.encode()
+    hooks.change_hook(store, replacement, remove=True)
+    edits = [
+        legacy + "\n",
+        legacy.replace('"timeout": 2', '"timeout": 3'),
+        legacy.replace('"timeout": 2', '"timeout": 5'),
+    ]
+    if not operator and command.startswith('"'):
+        edits.append(legacy.replace('"timeout": 2', '"timeout": 8'))
+    if usage:
+        edits.append(legacy.replace('"timeout": 2', '"timeout": 8', 1))
+    for custom in edits:
+        target.write_bytes(custom.encode())
+        assert hooks.hook_config(store, usage) == replacement
+        for attempt in (custom, legacy, replacement):
+            with pytest.raises(LibraryError):
+                hooks.change_hook(store, attempt, remove=True)
+        assert target.read_bytes() == custom.encode()
+
+
+def test_hook_startup_budget_is_platform_specific_and_preserves_opt_in(store):
+    expected = 8 if os.name == "nt" else 2
+    for usage in (False, True):
+        groups = json.loads(hooks.hook_config(store, usage))["hooks"]
+        assert set(groups) == (
+            {"UserPromptSubmit", "PostModelRequest"} if usage else {"UserPromptSubmit"}
+        )
+        for event, group in groups.items():
+            item = group[0]["hooks"][0]
+            assert item["timeout"] == expected
+            assert item.get("async", False) == (event == "PostModelRequest")
+            if os.name != "nt":
+                assert not item["command"].startswith("& ")
+    assert not hooks.hook_target(store).exists()
+
+
+def test_hook_rejects_shell_operators_and_powershell_smart_quotes(store, monkeypatch):
+    for character in ["&", "$", ";", "'", chr(96), "(", "!", "“", "”", "’", "\n"]:
+        binary = store.project / f"tool {character} test" / "app.exe"
+        monkeypatch.setattr(hooks, "sys", SimpleNamespace(frozen=True, executable=str(binary)))
+        with pytest.raises(LibraryError, match="特殊字符"):
+            hooks.hook_config(store)
+    assert not hooks.hook_target(store).exists()
+
+
+def test_hook_self_check_can_use_special_temp_path_without_publishing_a_shell_command(
+    store, hook_workspace, monkeypatch
+):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from skill_manager.desktop.app import application, check_evolution
+
+    scratch = hook_workspace / "临时 & (自检) $sample"
+    scratch.mkdir()
+    assert check_evolution(scratch, application())
+    assert not list(hook_workspace.rglob("hooks.json"))
+    with pytest.raises(LibraryError, match="特殊字符"):
+        hooks.hook_config(Learning(scratch / "learning-library", scratch / "example project"))
+
+
 @pytest.mark.parametrize("frozen", [False, True])
 @pytest.mark.parametrize("usage", [False, True])
 def test_missing_runner_can_remove_only_exact_old_configuration(
-    store, tmp_path, monkeypatch, frozen, usage
+    store, hook_workspace, monkeypatch, frozen, usage
 ):
-    program = tmp_path / "program files"
+    program = hook_workspace / "program files"
     program.mkdir()
     if frozen:
         exe = program / "SkillManager.exe"
@@ -191,9 +289,9 @@ def test_missing_database_during_publish_does_not_install_broken_hook(store, mon
 
 
 def test_missing_console_python_refuses_install_but_still_renders_preview(
-    store, tmp_path, monkeypatch
+    store, hook_workspace, monkeypatch
 ):
-    executable = tmp_path / "pythonw.exe"
+    executable = hook_workspace / "pythonw.exe"
     executable.touch()
     monkeypatch.setattr(hooks, "sys", SimpleNamespace(executable=str(executable), frozen=False))
     config = hooks.hook_config(store)

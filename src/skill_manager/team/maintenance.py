@@ -11,6 +11,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from ..library.packages import component, linked
+from ..library.paths import io_path
 from . import bundle
 from .protocol import TeamError, json_bytes, read_json
 from .registry import Registry, _artifact, _log, _read_release
@@ -22,7 +23,7 @@ FORMAT = 1
 
 
 def _location(path):
-    path = Path(path).absolute()
+    path = io_path(Path(path).absolute())
     component(path.name)
     if path.resolve() != path or any(linked(entry) for entry in (path, *path.parents)):
         raise TeamError("团队备份与恢复目录不能是链接或重定向位置")
@@ -85,11 +86,13 @@ def _inspect_copy(db):
     files = {}
     for row in db.execute("SELECT digest FROM artifacts"):
         digest = row["digest"]
-        with bundle.open_bundle(_artifact(db, digest)) as (folder, pkg):
+        with bundle.read_archive(_artifact(db, digest)) as archive:
+            pkg = archive.package
             if pkg.digest != digest:
                 raise TeamError("技能快照与登记指纹不一致")
             packages[digest] = (pkg.name, pkg.slug, pkg.version, pkg.description)
-            files[digest] = hashlib.sha256(json_bytes(bundle.manifest(folder))).digest()
+            manifest = bundle.manifest(archive.folder, executable=archive.executable)
+            files[digest] = hashlib.sha256(json_bytes(manifest)).digest()
     count = 0
     for row in db.execute("SELECT id FROM releases"):
         detail = _read_release(db, actor, "detail", {"id": row["id"]})

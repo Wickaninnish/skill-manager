@@ -1,6 +1,7 @@
 """Public Pages checks also run in GitHub Actions, without desktop dependencies."""
 
 import json
+import runpy
 import tempfile
 import unittest
 from html.parser import HTMLParser
@@ -108,6 +109,15 @@ class TestPages(unittest.TestCase):
                         self.assertTrue((self.root / path).is_file(), target)
 
     def test_download_matches_readme(self):
+        app = runpy.run_path(str(site.ROOT / "src/skill_manager/__init__.py"))
+        self.assertEqual(site.VERSION, app["__version__"])
+        self.assertEqual(site.ARCHIVE, f"SkillManager-{site.VERSION}-windows-x64.zip")
+        for doc in self.pages.values():
+            metadata = doc.data_blocks[0]
+            software = metadata.get("mainEntity") or metadata["about"]
+            self.assertEqual(software["softwareVersion"], site.VERSION)
+            self.assertEqual(software["downloadUrl"], site.DOWNLOAD)
+            self.assertEqual(software["releaseNotes"], site.RELEASE)
         for lang, filename in (("", "README.md"), ("en/", "README.en.md")):
             urls = self.pages[site.URL + lang].values("a", "href")
             content = (site.ROOT / filename).read_text(encoding="utf8")

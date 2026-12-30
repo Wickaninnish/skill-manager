@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .packages import LibraryError, component, copy_package, digest, linked, transaction_folder
+from .paths import children, io_path, long_path
 
 RECOVERY_HINT = (
     "请先等其他窗口完成并刷新。若仍有提示，先备份所有版本，核对操作历史、原件和目标。"
@@ -33,15 +34,15 @@ def destination(root: dict, leaf: str) -> Path:
         root["readonly"]
         or not root["active"]
         or linked(base)
-        or base.resolve() != base
+        or io_path(base).resolve() != io_path(base)
         or protected(base)
         or any(transaction_folder(p) for p in base.parts)
-        or not base.is_dir()
+        or not io_path(base).is_dir()
         or leaf.startswith(".")
     ):
         raise LibraryError(f"此目录只读、离线或已重定向 {base}")
     path = base / component(leaf)
-    if linked(path) or path.resolve() != path:
+    if linked(path) or io_path(path).resolve() != io_path(path):
         raise LibraryError(f"目标是链接或已重定向 {path}")
     return path
 
@@ -49,7 +50,7 @@ def destination(root: dict, leaf: str) -> Path:
 def signature(path: Path) -> str | None:
     if linked(path):
         raise LibraryError(f"无法覆盖链接 {path}")
-    return digest(path) if path.exists() else None
+    return digest(path) if long_path(path).exists() else None
 
 
 def change(root: str, leaf: str, old: str | None, new: str | None) -> dict:
@@ -67,8 +68,8 @@ class _State(dict):
 class Store:
     def __init__(self, folder: Path):
         self.folder = folder.resolve()
-        self.objects = self.folder / "objects"
-        self.db = self.folder / "library.db"
+        self.objects = io_path(self.folder / "objects")
+        self.db = io_path(self.folder / "library.db")
         self._check_storage()
         self.objects.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.db)) as db, db:
@@ -90,12 +91,16 @@ class Store:
                     ),
                 ),
             )
+        if os.name == "posix":
+            from .upgrade import upgrade_executables
+
+            upgrade_executables(self)
         self.reload()
 
     def _check_storage(self) -> None:
         if (
             linked(self.folder)
-            or self.folder.resolve() != self.folder
+            or io_path(self.folder).resolve() != io_path(self.folder)
             or linked(self.objects)
             or linked(self.db)
         ):
@@ -106,7 +111,7 @@ class Store:
         blocked = {}
         known = set()
         roots = {Path(root["path"]): root for root in self.state["roots"].values()}
-        for note in self.folder.iterdir():
+        for note in io_path(self.folder).iterdir():
             if not re.fullmatch(r"\.sm-pending-.*\.json", note.name, re.I):
                 continue
             try:
@@ -167,12 +172,18 @@ class Store:
             if not root["active"] or protected(base):
                 continue
             try:
-                if linked(base) or base.resolve() != base or not base.is_dir():
+                if (
+                    linked(base)
+                    or io_path(base).resolve() != io_path(base)
+                    or not io_path(base).is_dir()
+                ):
                     continue
                 orphans = [
                     str(p)
-                    for p in base.iterdir()
-                    if transaction_folder(p.name) and p not in known and (linked(p) or p.is_dir())
+                    for p in children(base)
+                    if transaction_folder(p.name)
+                    and p not in known
+                    and (linked(io_path(p)) or io_path(p).is_dir())
                 ]
                 if orphans:
                     blocked[base] = (
@@ -211,8 +222,8 @@ class Store:
                 target=str(target),
                 old=w["old"],
                 new=w["new"],
-                old_path=str(prev) if w["old"] else None,
-                new_path=str(temp) if w["new"] else None,
+                old_path=str(target.with_name(prev.name)) if w["old"] else None,
+                new_path=str(target.with_name(temp.name)) if w["new"] else None,
             )
             for w, target, temp, prev in staged
             if w["old"] or w["new"]
@@ -230,7 +241,7 @@ class Store:
         raw = json.dumps(data, ensure_ascii=False, indent=2).encode()
         if len(raw) > MARKER_LIMIT:
             raise LibraryError("待核对清单过大，请分批操作")
-        path = self.folder / f".sm-pending-{hashlib.sha256(raw).hexdigest()}.json"
+        path = io_path(self.folder) / f".sm-pending-{hashlib.sha256(raw).hexdigest()}.json"
         info = None
         try:
             with path.open("xb") as stream:
@@ -277,20 +288,29 @@ class Store:
     def reload(self) -> None:
         self._check_storage()
         with closing(sqlite3.connect(self.db)) as db:
+            self._legacy = None
+            if os.name == "posix":
+                from .upgrade import legacy_objects
+
+                db.execute("BEGIN")
+                self._legacy = legacy_objects(db)
             self.state = _State(*db.execute("SELECT rev, body FROM state WHERE id=1").fetchone())
 
     def history(self) -> list[dict]:
         self._check_storage()
         with closing(sqlite3.connect(self.db)) as db:
-            return [
+            events = [
                 {"id": n, **json.loads(raw)}
                 for n, raw in db.execute("SELECT id, body FROM history ORDER BY id DESC")
             ]
+            if self._legacy:
+                self._legacy.translate(events)
+            return events
 
     def object(self, code: str) -> Path:
         if not re.fullmatch("[a-f0-9]{64}", code):
             raise LibraryError("无效的版本标识")
-        return self.objects / code
+        return self.objects / (self._legacy.names.get(code, code) if self._legacy else code)
 
     def preserve(self, path: Path, code: str, *, source: bool = False) -> None:
         self._check_storage()
@@ -374,8 +394,8 @@ class Store:
                     if w["old"]:
                         self.preserve(target, w["old"])
                     uid = uuid.uuid4().hex
-                    temp = target.with_name(".sm-new-" + uid)
-                    prev = target.with_name(".sm-old-" + uid)
+                    temp = io_path(target.with_name(".sm-new-" + uid))
+                    prev = io_path(target.with_name(".sm-old-" + uid))
                     staged.append((w, target, temp, prev))
                 note = self._start_record(title, staged)
                 for w, target, temp, prev in staged:
@@ -402,11 +422,11 @@ class Store:
                     if not w["old"] and not w["new"]:
                         continue  # Only the registration of a missing target changed.
                     if w["old"]:
-                        target.rename(prev)
+                        long_path(target).rename(prev)
                         owned.add(prev)
                     touched.append(entry)
                     if w["new"]:
-                        temp.rename(target)
+                        temp.rename(long_path(target))
                         owned.discard(temp)
                 if title:
                     before = self.state["items"]
@@ -463,13 +483,13 @@ class Store:
                     try:
                         if destination(state["roots"][w["root"]], w["leaf"]) != target:
                             raise LibraryError(f"回退目录已变化 {target}")
-                        if target.exists():
+                        if long_path(target).exists():
                             if temp.exists() or signature(target) != w["new"]:
                                 raise LibraryError(f"目标已被外部修改 {target}")
-                            target.rename(temp)
+                            long_path(target).rename(temp)
                             owned.add(temp)
                         if w["old"]:
-                            prev.rename(target)
+                            prev.rename(long_path(target))
                             owned.discard(prev)
                     except (OSError, ValueError) as rollback:
                         failures.append(f"{prev} · {rollback}")

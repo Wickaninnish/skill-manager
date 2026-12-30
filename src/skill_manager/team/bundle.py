@@ -13,12 +13,22 @@ import unicodedata
 import zipfile
 import zlib
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import yaml
 
 from ..library.diagnostics import Report, Unit, markdown_targets, prose, safe_relative, simulate
-from ..library.packages import component, files, inspect, linked
+from ..library.packages import (
+    Package,
+    component,
+    executable_bits,
+    files,
+    inspect,
+    linked,
+    permission_digest,
+)
+from ..library.paths import io_path
 from .protocol import MAX_BUNDLE, TeamError
 
 MAX_EXPANDED = 16 * 1024 * 1024
@@ -232,10 +242,11 @@ def _document(data):
 
 
 def _read(folder: Path):
-    folder = Path(folder).absolute()
+    folder = io_path(Path(folder).absolute())
     if linked(folder) or folder.resolve() != folder:
         raise TeamError("请选用未重定向的普通技能目录")
     data = {}
+    executable = {}
     nodes = {}
     size = 0
     fingerprint = hashlib.sha256()
@@ -255,8 +266,11 @@ def _read(folder: Path):
         if info.st_nlink != 1 or not stat.S_ISREG(info.st_mode):
             raise TeamError("技能包中不允许特殊文件或硬链接")
         with path.open("rb") as f:
-            if not os.path.samestat(info, os.fstat(f.fileno())):
+            opened = os.fstat(f.fileno())
+            if not os.path.samestat(info, opened):
                 raise TeamError("技能文件在读取时已变化")
+            if bits := executable_bits(opened.st_mode):
+                executable[name] = bits
             raw = f.read(MAX_EXPANDED - size + 1)
         size += len(raw)
         if size > MAX_EXPANDED:
@@ -272,30 +286,49 @@ def _read(folder: Path):
         fingerprint.update(b"F" + hashlib.sha256(raw).digest())
     text, body = _document(data.get("SKILL.md"))
     pkg = inspect(folder)
-    if pkg.digest != fingerprint.hexdigest():
+    if pkg.digest != permission_digest(fingerprint.hexdigest(), executable):
         raise TeamError("技能内容在读取期间发生变化，请刷新重试")
     safe_text(pkg.name, 160)
     safe_text(pkg.description, 1024, required=False)
     safe_text(pkg.version, 80, required=False)
-    return data, pkg, text, body
+    return data, pkg, text, body, executable
 
 
-def pack(folder: Path, expected: str = "") -> bytes:
+def _pack(data, executable):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        for name, raw in data.items():
+            directory = raw is None
+            entry = zipfile.ZipInfo(name + ("/" if directory else ""))
+            entry.create_system = 3
+            if directory:
+                entry.external_attr = 0o40755 << 16 | 16
+            else:
+                entry.external_attr = (0o100644 | executable.get(name, 0)) << 16
+            archive.writestr(entry, raw or b"", compress_type=zipfile.ZIP_DEFLATED)
+    if output.tell() > MAX_BUNDLE:
+        raise TeamError("压缩后的团队技能包超过 8 MiB")
+    return output.getvalue()
+
+
+def pack(folder: Path, expected: str = "", *, retained=None) -> bytes:
     with _checked():
-        data, pkg, _, _ = _read(folder)
+        data, pkg, _, _, executable = _read(folder)
         if expected != "" and expected != pkg.digest:
             raise TeamError("待发布的技能已变化，请刷新后重新选择")
-        output = io.BytesIO()
-        with zipfile.ZipFile(output, "w") as archive:
-            for name, raw in data.items():
-                directory = raw is None
-                entry = zipfile.ZipInfo(name + ("/" if directory else ""))
-                entry.create_system = 3
-                entry.external_attr = (0o40755 << 16 | 16) if directory else 0o100644 << 16
-                archive.writestr(entry, raw or b"", compress_type=zipfile.ZIP_DEFLATED)
-        if output.tell() > MAX_BUNDLE:
-            raise TeamError("压缩后的团队技能包超过 8 MiB")
-        return output.getvalue()
+        if retained is not None:
+            # A Windows member can re-share identical, approved bytes without
+            # inventing permissions for a locally edited or newly added file.
+            remote, modes = retained
+            if (
+                os.name != "nt"
+                or not isinstance(modes, dict)
+                or any(data.get(name) is None for name in modes)
+                or permission_digest(pkg.digest, modes) != remote
+            ):
+                raise TeamError("已保存的团队执行位与版本不一致，请重新核对")
+            executable = modes
+        return _pack(data, executable)
 
 
 def _entry_content(raw, entry, start):
@@ -343,7 +376,7 @@ def _extract(raw, folder):
     ):
         raise TeamError("团队包需要单个标准 ZIP，最多 512 项，不能附带隐藏数据")
     expanded = offset = 0
-    seen, nodes = set(), {}
+    seen, nodes, executable = set(), {}, {}
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         entries = archive.infolist()
         if len(entries) != total:
@@ -351,7 +384,8 @@ def _extract(raw, folder):
         for entry in entries:
             directory = entry.is_dir()
             name = entry.filename.removesuffix("/")
-            mode = stat.S_IFMT(entry.external_attr >> 16)
+            unix_mode = entry.external_attr >> 16
+            mode = stat.S_IFMT(unix_mode)
             expanded += entry.file_size
             if (
                 entry.filename != entry.orig_filename
@@ -360,6 +394,7 @@ def _extract(raw, folder):
                 or entry.comment
                 or entry.flag_bits & ~0x800
                 or mode not in (0, stat.S_IFDIR if directory else stat.S_IFREG)
+                or (entry.create_system == 3 and unix_mode & 0o7000)
                 or entry.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT
                 or (directory and entry.file_size)
                 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
@@ -379,24 +414,76 @@ def _extract(raw, folder):
                 dest.parent.mkdir(exist_ok=True, parents=True)
                 with dest.open("xb") as f:
                     f.write(content)
+                if entry.create_system == 3 and mode == stat.S_IFREG and unix_mode & 0o111:
+                    executable[name] = unix_mode & 0o111
         if offset != start:
             raise TeamError("ZIP 包含未登记数据")
+    return executable
+
+
+@dataclass(frozen=True)
+class Archive:
+    folder: Path
+    package: Package
+    local: Package
+    executable: dict[str, int]
+
+    def canonical(self) -> bytes:
+        # The server does not need to grant the uploaded files any permissions,
+        # even when it is itself a POSIX host.
+        with _checked():
+            data, local, _, _, _ = _read(self.folder)
+            if local != self.local:
+                raise TeamError("团队包在检查期间已变化")
+            return _pack(data, self.executable)
+
+    def materialize(self) -> Package:
+        """Apply only explicitly declared regular-file execution bits, never run a file."""
+        if os.name != "posix" or not self.executable:
+            return self.local
+        with _checked():
+            for name, bits in self.executable.items():
+                target = self.folder / name
+                if linked(target) or target.resolve() != target:
+                    raise TeamError("技能目录已变化，无法还原执行位")
+                with target.open("rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        raise TeamError("仅普通文件可以还原执行位")
+                    os.fchmod(stream.fileno(), (info.st_mode & 0o666) | bits)
+            actual = inspect(self.folder)
+            if actual != self.package:
+                raise TeamError("技能内容或执行位与团队包不一致")
+            return actual
+
+
+@contextmanager
+def read_archive(raw: bytes):
+    """Check a portable archive without granting execute permission on a review/server host."""
+    with tempfile.TemporaryDirectory(
+        prefix="sm-team-", dir=io_path(Path(tempfile.gettempdir()).resolve())
+    ) as tmp:
+        folder = Path(tmp).resolve()
+        with _checked():
+            executable = _extract(raw, folder)
+            _, local, _, _, observed = _read(folder)
+            if observed:
+                raise TeamError("临时目录意外增加了执行位，请检查文件系统")
+            package = replace(local, digest=permission_digest(local.digest, executable))
+        yield Archive(folder, package, local, executable)
 
 
 @contextmanager
 def open_bundle(raw: bytes):
-    with tempfile.TemporaryDirectory(prefix="sm-team-") as tmp:
-        folder = Path(tmp).resolve()
-        with _checked():
-            _extract(raw, folder)
-            _, pkg, _, _ = _read(folder)
-        yield folder, pkg
+    with read_archive(raw) as archive:
+        archive.materialize()
+        yield archive.folder, archive.package
 
 
 def verified_files(folder: Path, expected: str, *, directories=False) -> dict[str, bytes]:
     """Return the verified files, optionally including all directory names like the ZIP."""
     with _checked():
-        data, pkg, _, _ = _read(folder)
+        data, pkg, _, _, _ = _read(folder)
         if expected != pkg.digest:
             raise TeamError("技能包在核对期间发生变化，请重新检查")
         return {
@@ -406,11 +493,17 @@ def verified_files(folder: Path, expected: str, *, directories=False) -> dict[st
         }
 
 
-def manifest(folder: Path):
+def manifest(folder: Path, *, executable=None):
     with _checked():
-        data, _, _, _ = _read(folder)
+        data, _, _, _, actual = _read(folder)
+        executable = actual if executable is None else executable
         return [
-            {"path": name, "size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+            {
+                "path": name,
+                "size": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+                **({"execute": executable[name]} if name in executable else {}),
+            }
             for name, content in data.items()
             if content is not None
         ]
@@ -441,7 +534,7 @@ def validate_cases(cases):
 def evaluate(folder: Path, cases: list):
     cases = validate_cases(cases)
     with _checked():
-        data, pkg, text, body = _read(folder)
+        data, pkg, text, body, _ = _read(folder)
         unit = Unit(
             folder,
             folder,

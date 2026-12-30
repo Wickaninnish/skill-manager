@@ -172,7 +172,10 @@ def _snapshot(result):
 
 
 def _file(item):
-    _record(item, "path size sha256")
+    _record(item, "path size sha256" + (" execute" if "execute" in item else ""))
+    if "execute" in item:
+        _number(item["execute"], 1, 0o111)
+        _require(not item["execute"] & ~0o111)
     path = item["path"]
     _text(path, 240)
     _require("\\" not in path and ":" not in path)
@@ -197,22 +200,15 @@ def _attestation(item):
     _text(item["comment"], 1000)
 
 
-def _detail(value):
-    _record(value, "team_id release files results cases decision_count decisions attestations")
-    release = value["release"]
-    files = value["files"]
-    _sequence(files, MAX_ENTRIES, _file)
-    paths = {f["path"] for f in files}
-    _require("SKILL.md" in paths and len(paths) == len(files))
-    _require(sum(f["size"] for f in files) <= MAX_EXPANDED)
+def _evaluation(value, release=None):
     cases, results = value["cases"], value["results"]
     _sequence(cases, MAX_CASES, _case)
-    _sequence(results, 128, _result)
-    _require(len(cases) == release["case_count"] and len(results) == release["checks"])
-    _require(sum(not r["passed"] for r in results) == release["failed"])
-    _number(value["decision_count"], 0)
-    _sequence(value["decisions"], 10, _decision)
-    _require(len(value["decisions"]) == min(10, value["decision_count"]))
+    _sequence(results, MAX_CASES + 3, _result)
+    if release is None:
+        _require(len(results) == len(cases) + 3 and all(r["passed"] for r in results))
+    else:
+        _require(len(cases) == release["case_count"] and len(results) == release["checks"])
+        _require(sum(not r["passed"] for r in results) == release["failed"])
     _sequence(value["attestations"], MAX_CASES, _attestation)
     seen = set()
     for item in value["attestations"]:
@@ -224,7 +220,70 @@ def _detail(value):
         if case["kind"] == "manual" and results:
             _require(len(results) > i + 3 and (i in seen or not results[i + 3]["passed"]))
     pending = sum(case["kind"] == "manual" for case in cases) - len(seen) if results else 0
-    _require(release["waiting"] == pending)
+    _require((release["waiting"] if release else 0) == pending)
+
+
+def _evidence(value):
+    release, approval, latest = value["release"], value["approval"], value["reevaluation"]
+    _require(release["state"] in ("published", "retired"))
+    historical = "legacy_attempts" in approval
+    _record(approval, "decision report" + (" legacy_attempts" if historical else ""))
+    decision = approval["decision"]
+    _decision(decision)
+    _require(decision["action"] == "approve" and decision["actor"] == release["reviewer"])
+    _require(decision["comment"] == release["comment"])
+    log = value["decisions"]
+    if value["decision_count"] <= len(log):
+        _require(log and log[-1] == decision)
+    promoted = next((entry for entry in log if entry["action"] == "promote"), None)
+    if latest is not None:
+        _record(latest, "decision evaluation suite_revision")
+        _number(latest["evaluation"])
+        _number(latest["suite_revision"], 0)
+        _require(promoted is not None and latest["decision"] == promoted)
+    else:
+        _require(promoted is None)
+    report = approval["report"]
+    if report is None:
+        # An old server may already have replaced the approval on its first rollback.
+        _require(latest is not None)
+        if historical:
+            _sequence(approval["legacy_attempts"], MAX_CASES, _legacy_attempt)
+        return
+    _require(not historical)
+    _record(report, "evaluation suite_revision cases results attestations")
+    _number(report["evaluation"])
+    _number(report["suite_revision"], 0)
+    _evaluation(report)
+    if latest is None:
+        _require(all(report[key] == value[key] for key in ("cases", "results", "attestations")))
+    else:
+        for key in ("evaluation", "suite_revision"):
+            _require(report[key] <= latest[key])
+
+
+def _legacy_attempt(item):
+    _record(item, "evaluation index task passed at actor comment")
+    _number(item["evaluation"])
+    _text(item["task"], 300)
+    _attestation({k: v for k, v in item.items() if k not in {"evaluation", "task"}})
+
+
+def _detail(value):
+    keys = "team_id release files results cases decision_count decisions attestations"
+    expanded = "approval" in value or "reevaluation" in value
+    _record(value, keys + (" approval reevaluation" if expanded else ""))
+    files = value["files"]
+    _sequence(files, MAX_ENTRIES, _file)
+    paths = {f["path"] for f in files}
+    _require("SKILL.md" in paths and len(paths) == len(files))
+    _require(sum(f["size"] for f in files) <= MAX_EXPANDED)
+    _number(value["decision_count"], 0)
+    _sequence(value["decisions"], 10, _decision)
+    _require(len(value["decisions"]) == min(10, value["decision_count"]))
+    _evaluation(value, value["release"])
+    if expanded:
+        _evidence(value)
 
 
 def _page(value, op):

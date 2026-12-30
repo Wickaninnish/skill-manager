@@ -12,13 +12,13 @@ from skill_manager.library.projects import Journal
 
 
 @pytest.fixture
-def overlay(tmp_path, monkeypatch):
-    local = tmp_path / "Local"
+def overlay(hook_workspace, monkeypatch):
+    local = hook_workspace / "Local"
     family = "Test.Host_abcdefghij123"
     cache = local / "Packages" / family / "LocalCache" / "Local"
     relative = Path("Skill Manager", "library", "learning.db")
     logical, physical = local / relative, cache / relative
-    project = tmp_path / "project"
+    project = hook_workspace / "project"
     for folder in (logical.parent, physical.parent, project):
         folder.mkdir(parents=True)
     store = Learning(physical.parent, project)
@@ -104,7 +104,12 @@ def test_hook_reuses_verified_file_and_old_logical_config_is_removable(overlay, 
     improvements.change_hook(store, config)
     assert path.read_bytes() == config.encode()
     improvements.change_hook(store, config, remove=True)
-    legacy = improvements._hook_text(logical, store.scope, usage)
+    old = json.loads(config)
+    for group in old["hooks"].values():
+        handler = group[0]["hooks"][0]
+        handler["command"] = handler["command"].replace(str(physical), str(logical))
+        handler["timeout"] = 2
+    legacy = json.dumps(old, ensure_ascii=False, indent=2)
     path.write_bytes(legacy.encode())
     assert improvements.hook_config(store, usage) == legacy
     improvements.change_hook(store, legacy, remove=True)

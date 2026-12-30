@@ -17,6 +17,8 @@ import yaml
 
 from .availability import Snapshot, unregistered
 from .packages import Package, component, inspect_copy, key_for, linked, plugin_path
+from .paths import children, io_path
+from .platforms import OPEN, QODER, entry_names, location, overlap
 from .storage import protected
 
 DUPLICATE = "重复技能"
@@ -129,9 +131,9 @@ def read_unit(path, source, owner, pkg: Package, state, **flags):
     unit = Unit(
         path, source, owner, pkg.name, pkg.version, pkg.digest, state, pkg.description, **flags
     )
-    doc = source / "SKILL.md"
+    doc = io_path(source) / "SKILL.md"
     try:
-        if linked(source) or linked(doc) or source.resolve() != source:
+        if linked(source) or linked(doc) or io_path(source).resolve() != io_path(source):
             unit.problem = "技能路径包含链接，跳过内容检查"
         elif doc.stat().st_size > 1024 * 1024:
             unit.problem = "SKILL.md 超过 1 MB"
@@ -209,17 +211,18 @@ def inventory(lib, rows, snapshot: Snapshot, project=None):
         units[unit.uid] = unit
     for root in lib.roots.values():
         base = Path(root["path"])
-        if not root["active"] or protected(base) or linked(base) or not base.is_dir():
+        if not root["active"] or protected(base) or linked(base) or not io_path(base).is_dir():
             continue
         try:
-            for path in base.iterdir():
+            for path in children(base):
                 if (
                     path.name.startswith(".")
                     or linked(path)
-                    or not path.is_dir()
-                    or (path / "SKILL.md").exists()
+                    or not io_path(path).is_dir()
+                    or (io_path(path) / "SKILL.md").exists()
                     or not any(
-                        (path / k).is_dir() for k in ("references", "scripts", "agents", "assets")
+                        (io_path(path) / k).is_dir()
+                        for k in ("references", "scripts", "agents", "assets")
                     )
                 ):
                     continue
@@ -434,6 +437,7 @@ def reference_key(dest):
 def in_package(root, relative):
     if not safe_relative(relative):
         return None
+    root = io_path(root)
     p = root
     parts = Path(relative).parts
     for index, part in enumerate(parts):
@@ -710,7 +714,68 @@ def pair_checks(report, a, b, features):
             )
 
 
-def diagnose(units, warning="", errors=()):
+def client_checks(report, home):
+    """Surface mixed versions even when no Codex runtime evidence exists."""
+    groups = defaultdict(list)
+    for u in sorted(report.units.values(), key=lambda item: item.uid):
+        if u.warehouse or u.listing or not u.digest or not u.body:
+            continue
+        scope = location(u.path.parent, home)
+        if not scope:
+            continue
+        alias = u.path.name
+        if scope.relative == Path(".qoder/skills") and alias != u.name:
+            report.add(
+                "client-alias",
+                INVALID,
+                "建议",
+                "Qoder 的目录名与技能声明不同",
+                [u],
+                f"技能声明  {u.name}  ·  目录名  {alias}\n{u.path}",
+                "用 qodercli skills list 按 Location 核对入口。保留原目录，避免丢失启停设置。",
+            )
+        keys = {key for client in scope.clients for key in entry_names(client, u.name, alias)}
+        for key in sorted(keys):
+            groups[key].append((u, scope))
+    reported = set()
+    for copies in groups.values():
+        for (a, left), (b, right) in combinations(copies, 2):
+            pair = (a.uid, b.uid)
+            if pair in reported or a.digest == b.digest:
+                continue
+            clients = []
+            shared = set()
+            for host in overlap(left, right):
+                keys = entry_names(host, a.name, a.path.name) & entry_names(
+                    host, b.name, b.path.name
+                )
+                if keys:
+                    clients.append(host)
+                    shared.update(keys)
+            if not clients:
+                continue
+            reported.add(pair)
+            name = a.name if a.name.casefold() == b.name.casefold() else sorted(shared)[0]
+            explanation = (
+                "OpenCode 1 的选择可能随启动变化。"
+                if OPEN in clients
+                else "客户端可能只列出其中一个来源。"
+            )
+            if QODER in clients:
+                explanation += "请按 Qoder 清单中的 Location 核对。"
+            report.add(
+                "client-ambiguity",
+                CONFLICT,
+                "警告",
+                f"{' / '.join(clients)} 可能读取同名不同内容的技能 · {name}",
+                [a, b],
+                f"{a.path}  ·  {a.digest[:12]}\n{b.path}  ·  {b.digest[:12]}\n{explanation}",
+                "先比较两个版本，取消多余的安装位置，或为不同用途设置不同技能名。"
+                "仅停用管理器的目录扫描不会改变客户端选择。",
+            )
+
+
+def diagnose(units, warning="", errors=(), *, home=None):
     report = Report(units, warning=warning)
     features = {}
     names = defaultdict(list)
@@ -737,6 +802,7 @@ def diagnose(units, warning="", errors=()):
     # Align two-source evidence with the ordered paths in Issue.ids.
     for a, b in combinations(sorted(units.values(), key=lambda u: u.uid), 2):
         pair_checks(report, a, b, features)
+    client_checks(report, home or Path.home())
     edges = defaultdict(set)
     for uid, dependencies in links.items():
         u = units[uid]

@@ -26,6 +26,7 @@ from skill_manager.library.experience import (
 from skill_manager.library.learning import Learning, location
 from skill_manager.library.manager import Library
 from skill_manager.library.packages import LibraryError
+from skill_manager.library.paths import io_path
 
 
 def click(panel, name):
@@ -46,7 +47,7 @@ def example(tmp_path, monkeypatch):
     )
     lib = Library(tmp_path / "store")
     lib.register("Codex", target.parent)
-    long = tmp_path / ("较长的文件目录" * 11)
+    long = io_path(tmp_path) / ("较长的文件目录" * 11)
     long.mkdir()
     lib.register("其他平台", long)
     store = Learning(lib.folder, project)

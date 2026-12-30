@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ..library.manager import Library, Row
@@ -13,7 +13,7 @@ from ..library.packages import key_for
 from ..library.sources import Candidate
 from ..library.storage import change, destination, signature
 from ..library.validation import Draft, Plan, prepare
-from .bundle import open_bundle, safe_text
+from .bundle import read_archive, safe_text
 from .protocol import TeamError
 
 
@@ -79,7 +79,15 @@ def _identity(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold()
 
 
-def _stage_release(draft, candidate: Candidate, version: str, release_id: int, roots: list[str]):
+@dataclass(frozen=True)
+class _TeamCandidate(Candidate):
+    team_digest: str
+    executable: dict[str, int]
+
+
+def _stage_release(
+    draft, candidate: _TeamCandidate, version: str, release_id: int, roots: list[str]
+):
     """Keep all existing destinations and add only newly requested platforms."""
     pkg = candidate.package
     key = key_for("source", candidate.origin, candidate.subdir)
@@ -114,7 +122,11 @@ def _stage_release(draft, candidate: Candidate, version: str, release_id: int, r
             raise TeamError("已安装的仓库快照已变化，请先核对")
         _check_targets(draft, item)
         if item["team_release_id"] == release_id:
-            if item["team_version"] != version or code != pkg.digest:
+            if (
+                item["team_version"] != version
+                or code != pkg.digest
+                or item.get("team_digest", code) != candidate.team_digest
+            ):
                 raise TeamError("同一团队发布记录的版本号或内容发生变化，请核对")
             title = f"同步团队技能 {pkg.name} · {version}"
         else:
@@ -132,6 +144,11 @@ def _stage_release(draft, candidate: Candidate, version: str, release_id: int, r
         team_version=version,
         team_release_id=release_id,
     )
+    if candidate.team_digest != pkg.digest:
+        item.update(team_digest=candidate.team_digest, team_execute=candidate.executable)
+    else:
+        item.pop("team_digest", None)
+        item.pop("team_execute", None)
     draft._attach(key, item, [rid for rid in roots if rid not in item["targets"]], state, writes)
     if state != draft.state:
         draft.preserve(candidate.path, pkg.digest)
@@ -156,7 +173,8 @@ def prepare_install(
     version = safe_text(release.get("version"), 64)
     if version != release["version"] or len(version.splitlines()) != 1:
         raise TeamError("团队版本号无效")
-    with open_bundle(raw) as (folder, pkg):
+    with read_archive(raw) as archive:
+        pkg = archive.package
         if (
             release.get("digest") != pkg.digest
             or release.get("slug") != pkg.slug
@@ -165,11 +183,27 @@ def prepare_install(
             or release.get("package_version", pkg.version) != pkg.version
         ):
             raise TeamError("下载内容与所选团队版本的身份或指纹不一致，请重新检查")
-        candidate = Candidate(remote, pkg.slug, folder, pkg)
+        local = archive.materialize()
+        candidate = _TeamCandidate(
+            remote, pkg.slug, archive.folder, local, pkg.digest, archive.executable
+        )
         plan = prepare(
             lib, snapshot, project, "_team_release", candidate, version, release["id"], roots
         )
     if plan:
         label = "当前发布" if release.get("current") else "历史发布"
         plan.details[:0] = [f"{label}  {pkg.name} · {version}", f"内容指纹  {pkg.digest}"]
+        if archive.executable:
+            hint = (
+                "仅保留团队权限记录，Windows 本机不设置 POSIX 执行位"
+                if pkg != local
+                else "仅恢复下列文件原有的 POSIX 执行位，不执行脚本"
+            )
+            plan.details[2:2] = [
+                hint,
+                *(
+                    f"执行位 {bits:03o}  {name}"
+                    for name, bits in sorted(archive.executable.items())
+                ),
+            ]
     return plan

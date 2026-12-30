@@ -14,8 +14,10 @@ import unicodedata
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import quote
 
 from ..library.packages import LibraryError, component, linked
+from ..library.paths import io_path
 from . import bundle
 from .protocol import ROLES, TOKEN, TeamError, decode_bundle, encode_bundle
 
@@ -48,7 +50,14 @@ OPERATIONS = {
     "promote": (ADMINS, "id revision base comment"),
 }
 READ_ONLY = {"snapshot", "history", "detail", "audit"}
-SCHEMA = """
+APPROVAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS approved_evaluations(
+    release_id INTEGER PRIMARY KEY REFERENCES releases(id),
+    suite_rev INTEGER NOT NULL, evaluation INTEGER NOT NULL,
+    cases TEXT NOT NULL, results TEXT NOT NULL)
+"""
+SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS team(
     singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL,
     name TEXT NOT NULL, revision INTEGER NOT NULL);
@@ -91,6 +100,9 @@ CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
     subject TEXT NOT NULL, detail TEXT NOT NULL);
 """
+    + APPROVAL_SCHEMA
+    + ";"
+)
 # Metadata only. A release's generation and suite revision stay server-side.
 VIEW = """
 SELECT r.id,r.slug,r.name,r.version,r.description,r.package_version,r.digest,
@@ -255,20 +267,96 @@ def _artifact(db, digest):
     return row["data"]
 
 
-def _attestations(db, ident):
+def _attestations(db, ident, evaluation=None):
     rows = db.execute(
         """SELECT a.case_index, a.passed, a.at, m.name, a.comment
            FROM attestations a JOIN members m ON a.actor_id=m.id
            WHERE a.id IN (
                SELECT MAX(t.id) FROM attestations t JOIN releases r ON r.id=t.release_id
-               WHERE t.release_id=? AND t.evaluation=r.evaluation GROUP BY t.case_index)
+               WHERE t.release_id=? AND t.evaluation=COALESCE(?,r.evaluation) GROUP BY t.case_index)
            ORDER BY a.case_index""",
-        (ident,),
+        (ident, evaluation),
     )
     return [
         dict(index=i, passed=bool(passed), at=at, actor=name, comment=comment)
         for i, passed, at, name, comment in rows
     ]
+
+
+def _save_approval(db, ident):
+    # Add the side table lazily on old stores. A version already promoted by an
+    # older server may have lost its original rules. Never relabel a later test.
+    db.execute(APPROVAL_SCHEMA)
+    db.execute(
+        """INSERT INTO approved_evaluations(release_id,suite_rev,evaluation,cases,results)
+           SELECT id,suite_rev,evaluation,cases,results FROM releases WHERE id=?
+             AND NOT EXISTS (
+               SELECT 1 FROM decisions WHERE release_id=? AND action='promote')
+           ON CONFLICT(release_id) DO NOTHING""",
+        (ident, ident),
+    )
+
+
+def _evidence(db, release, actor):
+    """Return the approval and latest switch independently of the ten-decision view."""
+    if release["state"] not in ("published", "retired"):
+        return {}
+    ident = release["id"]
+    current = db.execute(
+        "SELECT suite_rev,evaluation,cases,results FROM releases WHERE id=?", (ident,)
+    ).fetchone()
+    decisions = db.execute(
+        """SELECT at,actor,action,comment FROM decisions
+           WHERE release_id=? AND action='approve' LIMIT 2""",
+        (ident,),
+    ).fetchall()
+    if len(decisions) != 1:
+        raise TeamError("未找到唯一的批准记录，请核对团队数据", 409)
+    promoted = db.execute(
+        """SELECT at,actor,action,comment FROM decisions
+           WHERE release_id=? AND action='promote' ORDER BY id DESC LIMIT 1""",
+        (ident,),
+    ).fetchone()
+    latest = None
+    if promoted:
+        latest = dict(
+            decision=dict(promoted),
+            evaluation=current["evaluation"],
+            suite_revision=current["suite_rev"],
+        )
+    original = None
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='approved_evaluations'"
+    ).fetchone():
+        original = db.execute(
+            "SELECT * FROM approved_evaluations WHERE release_id=?", (ident,)
+        ).fetchone()
+    if not original and not promoted:
+        # An untouched legacy version still holds its approval in releases.
+        original = current
+    approval = {"decision": dict(decisions[0]), "report": None}
+    if original:
+        approval["report"] = dict(
+            evaluation=original["evaluation"],
+            suite_revision=original["suite_rev"],
+            cases=json.loads(original["cases"]),
+            results=json.loads(original["results"]),
+            attestations=_attestations(db, ident, original["evaluation"]),
+        )
+    elif actor["role"] in REVIEWERS:
+        # Old stores can retain individual attempts after losing their suite.
+        # Restrict unconfirmed attempts to reviewers and never count them as a pass.
+        attempts = db.execute(
+            """SELECT a.evaluation,a.case_index,a.task,a.passed,a.at,m.name,a.comment
+               FROM attestations a JOIN members m ON a.actor_id=m.id
+               WHERE a.release_id=? ORDER BY a.id DESC LIMIT ?""",
+            (ident, bundle.MAX_CASES),
+        ).fetchall()
+        approval["legacy_attempts"] = [
+            dict(evaluation=e, index=i, task=task, passed=bool(p), at=at, actor=name, comment=c)
+            for e, i, task, p, at, name, c in attempts
+        ]
+    return {"approval": approval, "reevaluation": latest}
 
 
 def _verified_indices(db, ident, skill):
@@ -304,6 +392,7 @@ def _read_release(db, actor, op, data):
             "decision_count": count,
             "decisions": [dict(d) for d in decisions],
             "attestations": _attestations(db, data["id"]),
+            **_evidence(db, release, actor),
         }
     if release["state"] != "published" and (
         op == "download" or (actor["id"] != release["author_id"] and actor["role"] not in REVIEWERS)
@@ -599,6 +688,8 @@ def _change(db, actor, op, data, ready):
             raise TeamError("评测期间发布版本或规则已变化，请刷新后重试", 409)
         if op == "promote" and not scores.passed:
             raise TeamError("目标版本未通过最新规则的评测，无法切换", 409)
+        if op == "promote":
+            _save_approval(db, ident)
         db.execute(
             """UPDATE releases SET suite_rev=?,evaluation=evaluation+(? OR suite_rev!=?),
                cases=?,results=?,passed=?,checks=?,failed=?,case_count=?,waiting=?,revision=revision+1 WHERE id=?""",
@@ -612,6 +703,7 @@ def _change(db, actor, op, data, ready):
     elif op == "review":
         if data["approve"]:
             state, detail = "published", "审批通过 · 设为当前版本"
+            _save_approval(db, ident)
             _switch(db, skill, ident)
         else:
             state, detail = "rejected", "已驳回"
@@ -673,7 +765,7 @@ def _validate(op, data):
 
 class Registry:
     def __init__(self, folder: Path):
-        self.folder = Path(os.path.abspath(folder))
+        self.folder = io_path(Path(os.path.abspath(folder)))
         self.db = self.folder / "team.db"
 
     def _check_location(self):
@@ -704,7 +796,10 @@ class Registry:
             if not creating and not self.db.is_file():
                 raise TeamError("团队尚未初始化", 409)
             mode = "rwc" if creating else "rw" if write else "ro"
-            uri = self.db.as_uri() + "?mode=" + mode
+            # Path.as_uri treats the Windows extended prefix as URI authority.
+            # Escape it as part of the filename while retaining SQLite's read-only mode.
+            path = "file:" + quote(str(self.db), safe="") if os.name == "nt" else self.db.as_uri()
+            uri = path + "?mode=" + mode
             with closing(sqlite3.connect(uri, uri=True, timeout=10)) as db, db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA foreign_keys=ON")
@@ -837,13 +932,14 @@ class Registry:
                 raw = _artifact(db, release["digest"])
         if op == "submit":
             raw = decode_bundle(data["bundle"])
-        with bundle.open_bundle(raw) as (folder, pkg):
+        with bundle.read_archive(raw) as archive:
+            folder, pkg = archive.folder, archive.package
             if op == "submit":
                 _slug(pkg.slug)
                 with self._access(token, op, team["id"]) as (db, _, actor):
                     skill = _check_submit(db, pkg, data)
-                files = _json(bundle.manifest(folder))
-                raw = bundle.pack(folder, expected=pkg.digest)
+                files = _json(bundle.manifest(folder, executable=archive.executable))
+                raw = archive.canonical()
             elif pkg.digest != release["digest"] or pkg.slug != release["slug"]:
                 raise TeamError("存档内容与版本不一致", 409)
             cases = json.loads(skill["cases"])

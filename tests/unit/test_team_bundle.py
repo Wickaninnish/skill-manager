@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from skill_manager.library.packages import inspect
+from skill_manager.library.paths import io_path
 from skill_manager.team import bundle
 from skill_manager.team.bundle import (
     evaluate,
@@ -338,7 +339,7 @@ def test_local_hidden_files_hardlinks_and_size_early_rejection(tmp_path, monkeyp
 
     def linked(self):
         info = original(self)
-        if self != doc:
+        if io_path(self) != io_path(doc):
             return info
         # A portable equivalent of the OS reporting a multiply-linked file.
         return SimpleNamespace(st_mode=info.st_mode, st_nlink=2, st_file_attributes=0)
@@ -350,6 +351,22 @@ def test_local_hidden_files_hardlinks_and_size_early_rejection(tmp_path, monkeyp
     monkeypatch.setattr(bundle, "MAX_EXPANDED", len(DOC) - 1)
     with pytest.raises(TeamError):
         pack(tmp_path)
+
+
+def test_real_hardlink_outside_source_is_never_published(tmp_path):
+    folder = tmp_path / "source"
+    folder.mkdir()
+    doc = folder / "SKILL.md"
+    doc.write_bytes(DOC)
+    alias = tmp_path / "outside.md"
+    try:
+        alias.hardlink_to(doc)
+    except OSError:
+        pytest.skip("test filesystem does not support hardlinks")
+    assert doc.stat().st_nlink >= 2
+    with pytest.raises(TeamError, match="硬链接"):
+        pack(folder)
+    assert alias.read_bytes() == DOC
 
 
 @pytest.mark.parametrize(

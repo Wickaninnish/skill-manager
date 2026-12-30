@@ -8,6 +8,29 @@ import sys
 from contextlib import closing
 from itertools import islice
 from pathlib import Path
+from urllib.parse import quote
+
+
+def _local_io(path):
+    """This file also runs by itself under python -I, without the desktop package."""
+    if (
+        os.name == "nt"
+        and path.is_absolute()
+        and not path.drive.startswith("\\\\")
+        and ".." not in path.parts
+        and len(str(path).encode("utf-16-le", "surrogatepass")) >= 2 * 248
+    ):
+        return Path("\\\\?\\" + str(path))
+    return path
+
+
+def database_uri(path):
+    """Keep the SQLite mode separate from every character of the physical name."""
+    physical = _local_io(path)
+    if physical != path:
+        # Path.as_uri() mistakes the '?' in a Win32 extended prefix for a host.
+        return "file:" + quote(str(physical), safe="")
+    return path.as_uri()
 
 
 def normalized(text):
@@ -112,7 +135,7 @@ def source_stamp(path):
     if not live_path(path, skill=True):
         return None
     try:
-        info = (Path(path) / "SKILL.md").stat()
+        info = _local_io(Path(path) / "SKILL.md").stat()
         return [info.st_ino, info.st_size, info.st_mtime_ns]
     except OSError:
         return None
@@ -124,11 +147,11 @@ def live_path(value, *, skill=False):
         if not value or value.startswith(("\\\\", "//")) or "\x00" in value:
             return False
         path = Path(value)
-        if not path.is_absolute() or not path.is_dir() or path.resolve() != path:
+        if not path.is_absolute() or not _local_io(path).is_dir() or path.resolve() != path:
             return False
         if skill:
             doc = path / "SKILL.md"
-            return doc.is_file() and doc.resolve() == doc
+            return _local_io(doc).is_file() and doc.resolve() == doc
         return True
     except (OSError, RuntimeError, ValueError):
         return False
@@ -207,9 +230,9 @@ def respond(database, scope, event):
     if os.path.normcase(os.path.normpath(event.get("cwd", ""))) != scope or not live_path(scope):
         return
     path = Path(database).absolute()
-    if not path.is_file() or path.resolve() != path:
+    if not _local_io(path).is_file() or path.resolve() != path:
         return
-    uri = path.as_uri()
+    uri = database_uri(path)
     if event.get("hook_event_name") == "PostModelRequest":
         record(uri, scope, event)
         return

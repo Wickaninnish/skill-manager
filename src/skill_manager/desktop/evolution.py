@@ -50,6 +50,7 @@ from skill_manager.library.learning import (
     writable_source,
 )
 from skill_manager.library.packages import LibraryError, inspect, key_for
+from skill_manager.library.paths import long_path
 from skill_manager.library.retrospective import suggested
 from skill_manager.library.review_queue import allowance, cached, matches
 
@@ -1239,7 +1240,7 @@ class Evolution(Panel):
             if r["state"] == "已采用":
                 if not r["event"]:
                     try:
-                        configured = hook_target(self.store).is_file()
+                        configured = long_path(hook_target(self.store)).is_file()
                     except (LibraryError, OSError):
                         configured = False
                     status = (
@@ -1507,14 +1508,18 @@ class Evolution(Panel):
 
     def configure(self):
         try:
-            from skill_manager.library.improvements import validate_hook_runtime
+            from skill_manager.library.improvements import (
+                HOOK_TIMEOUT_SECONDS,
+                validate_hook_runtime,
+            )
 
             config = hook_config(self.store)
             path = hook_target(self.store)
-            exists = path.exists()
+            target = long_path(path)
+            exists = target.exists()
             data = (
-                path.read_bytes()
-                if exists and path.is_file() and path.stat().st_size <= 16384
+                target.read_bytes()
+                if exists and target.is_file() and target.stat().st_size <= 16384
                 else b""
             )
             with_usage = hook_config(self.store, True)
@@ -1529,6 +1534,20 @@ class Evolution(Panel):
             )
             panel.box.addWidget(label(str(path), "muted", True))
             if ours:
+                current = hook_config(self.store, data == with_usage.encode(), match_existing=False)
+                if data != current.encode():
+                    reason = (
+                        f"旧版只等 2 秒，启动较慢时可能收不到提示。新版最多等 {HOOK_TIMEOUT_SECONDS} 秒。"
+                        if HOOK_TIMEOUT_SECONDS != 2
+                        else "原接入可能无法提供提示。"
+                    )
+                    panel.box.addWidget(
+                        label(
+                            f"这是旧版接入配置。{reason}请先移除当前接入，再重新创建并在 Codex 中审阅。",
+                            "warn",
+                            True,
+                        )
+                    )
                 try:
                     validate_hook_runtime(self.store)
                 except LibraryError as exc:

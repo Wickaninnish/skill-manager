@@ -744,6 +744,100 @@ def test_manual_rollback_preserves_only_same_revision_evidence_and_rechecks_pack
     assert not team.call("reader", "detail", id=switched["id"])["attestations"]
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_approval_report_and_latest_promotion_remain_independent_across_switches(team, legacy):
+    from skill_manager.team.maintenance import backup, restore
+
+    manual_suite(team)
+    one = team.submit("R1")
+    superseded = attest(team, one, 0, passed=False, comment="需重试")
+    revised = team.action("reviewer", "evaluate", superseded)["release"]
+    first = team.approve(attest(team, attest(team, revised, 0), 2))
+    second = team.approve(attest(team, attest(team, team.submit("R2", first["id"]), 2), 0))
+    if legacy:
+        # This is the v2.2.0 schema. A read must not rewrite a previously released database.
+        with closing(sqlite3.connect(team.server.db)) as db, db:
+            db.execute("DROP TABLE approved_evaluations")
+    database = team.server.db.read_bytes()
+    before = team.call("reader", "detail", id=first["id"])
+    assert database == team.server.db.read_bytes()
+    original = before["approval"]["report"]
+    assert original["evaluation"] == 2 and before["reevaluation"] is None
+    assert [r["index"] for r in original["attestations"]] == [0, 2]
+    assert all(r["passed"] for r in original["attestations"])
+    assert "需重试" not in str(original)
+    team.suite("Review weekly")
+    for _ in range(11):
+        for row, previous in ((first, second), (second, first)):
+            team.action(
+                "admin", "promote", team.get(row), base=previous["id"], comment="依据新规则复核"
+            )
+    detail = team.call("reader", "detail", id=first["id"])
+    assert not detail["release"]["current"]
+    assert detail["approval"] == before["approval"]
+    assert detail["approval"]["decision"]["actor"] == "reviewer"
+    assert detail["decision_count"] == 12 and len(detail["decisions"]) == 10
+    assert all(d["action"] == "promote" for d in detail["decisions"])
+    latest = detail["reevaluation"]
+    assert latest["decision"] == detail["decisions"][0]
+    assert latest["suite_revision"] > original["suite_revision"]
+    assert latest["evaluation"] > original["evaluation"]
+    assert not detail["attestations"] and len(detail["results"]) == 4
+    assert len(original["results"]) == 6
+    assert not any("依据新规则复核" in e["detail"] for e in team.call("admin", "audit")["audit"])
+    retired = team.action("admin", "retire", team.get(first), comment="停用")["release"]
+    after = team.call("reader", "detail", id=retired["id"])
+    assert after["approval"] == before["approval"] and after["reevaluation"] == latest
+    snapshot = team.root / "archive"
+    backup(team.server, snapshot)
+    fresh = Registry(team.root / "restored")
+    restore(fresh, snapshot)
+    restored = fresh.recover_admin("Owner")
+    assert fresh.call(restored["token"], "detail", id=first["id"]) == after
+
+
+def test_legacy_overwritten_approval_is_marked_missing_and_never_replaced_by_newer_tests(team):
+    manual_suite(team)
+    first = team.approve(attest(team, attest(team, team.submit(), 0), 2))
+    team.suite("Review weekly")
+    second = team.released("2", first["id"])
+    team.action("admin", "promote", team.get(first), base=second["id"], comment="旧服务切换")
+    with closing(sqlite3.connect(team.server.db)) as db, db:
+        db.execute("DROP TABLE approved_evaluations")
+    initial = team.call("reader", "detail", id=first["id"])
+    assert initial["approval"]["report"] is None
+    assert initial["approval"]["decision"]["comment"] == "核对通过"
+    assert "legacy_attempts" not in initial["approval"]
+    attempts = team.call("admin", "detail", id=first["id"])["approval"]["legacy_attempts"]
+    assert len(attempts) == 2 and attempts[0]["task"] == "核对任务 B 与预期结果"
+    assert attempts[0]["comment"] == "已检查实际结果"
+    assert initial["reevaluation"]["decision"]["comment"] == "旧服务切换"
+    for row, previous in ((second, first), (first, second)):
+        team.action("admin", "promote", team.get(row), base=previous["id"], comment="再次切换")
+    repeated = team.call("reader", "detail", id=first["id"])
+    assert repeated["approval"] == initial["approval"]
+    assert repeated["reevaluation"]["decision"]["comment"] == "再次切换"
+
+
+def test_approval_snapshot_and_decision_commit_together_or_not_at_all(team, monkeypatch):
+    pending = team.submit()
+    orig = registry._log
+
+    def failed(*args, **kwargs):
+        orig(*args, **kwargs)
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(registry, "_log", failed)
+        with pytest.raises(RuntimeError):
+            team.approve(pending)
+    with closing(sqlite3.connect(team.server.db)) as db:
+        assert not db.execute("SELECT * FROM approved_evaluations").fetchall()
+        assert not db.execute("SELECT * FROM decisions").fetchall()
+    assert team.get(pending) == pending
+    assert team.approve(pending)["current"]
+
+
 def test_identical_suite_save_is_idempotent_and_unused_empty_presets_do_not_take_slots(team):
     before = team.call("admin", "snapshot")
     team.suite("", slug="unused")

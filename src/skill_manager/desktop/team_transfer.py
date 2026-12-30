@@ -1,7 +1,7 @@
 """Team package previews and the two explicit directions of data transfer."""
 
 from codecs import getincrementaldecoder
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import unified_diff
 from hashlib import sha256
 from html import escape
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from skill_manager.library.packages import LibraryError, Package
-from skill_manager.team.bundle import evaluate, open_bundle, pack, safe_text, verified_files
+from skill_manager.team.bundle import evaluate, pack, read_archive, safe_text, verified_files
 from skill_manager.team.integration import installed, origin, prepare_install, shareable, source
 from skill_manager.team.protocol import TeamError, decode_bundle, encode_bundle
 
@@ -45,10 +45,12 @@ class PackageFiles:
     package: Package
     files: dict[str, bytes]
     checks: list
+    executable: dict[str, int] = field(default_factory=dict)
 
     @classmethod
     def read(cls, raw, release=None, cases=None):
-        with open_bundle(raw) as (folder, package):
+        with read_archive(raw) as archive:
+            folder, package = archive.folder, archive.package
             if release and (package.name, package.slug, package.digest) != (
                 release["name"],
                 release["slug"],
@@ -56,8 +58,8 @@ class PackageFiles:
             ):
                 raise TeamError("收到的内容与选定版本不一致，已停止预览", 409)
             checks = evaluate(folder, cases) if cases is not None else []
-            files = verified_files(folder, package.digest, directories=True)
-            return cls(package, files, checks)
+            files = verified_files(folder, archive.local.digest, directories=True)
+            return cls(package, files, checks, archive.executable)
 
 
 def _text(raw):
@@ -130,6 +132,8 @@ class FileList(QWidget):
         super().__init__()
         self.current = selected.files
         self.old = previous.files if previous else {}
+        self.modes = selected.executable
+        self.old_modes = previous.executable if previous else {}
         self.names = sorted(
             self.current.keys() | self.old.keys(), key=lambda x: (x != "SKILL.md", x)
         )
@@ -159,7 +163,11 @@ class FileList(QWidget):
             elif old is None:
                 tag = "新增"
             else:
-                tag = "一致" if old == new else "有改动"
+                tag = (
+                    "一致"
+                    if old == new and self.old_modes.get(name) == self.modes.get(name)
+                    else "有改动"
+                )
             cell(self.grid, i, 0, name).setToolTip(escape(name))
             cell(
                 self.grid,
@@ -195,7 +203,8 @@ class FileList(QWidget):
             self.path.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, 580)
         )
         self.path.setToolTip(escape(name))
-        self.diff.setEnabled(new != old and not name.endswith("/"))
+        bits, old_bits = self.modes.get(name, 0), self.old_modes.get(name, 0)
+        self.diff.setEnabled((new != old or bits != old_bits) and not name.endswith("/"))
         self.diff.setText("文件内容" if self.diff.isChecked() else "查看差异")
         if name.endswith("/"):
             self.text.setPlainText(("移除目录" if new is None else "包内目录") + "\n\n" + name)
@@ -203,10 +212,14 @@ class FileList(QWidget):
             self.hash.setToolTip("")
             return
         text = file_view(new, old, changes=self.diff.isChecked())
+        if self.diff.isChecked() and bits != old_bits:
+            text = f"POSIX 执行位  {old_bits:03o} → {bits:03o}\n\n" + text
         diff = self.diff.isChecked() and new != old and text.startswith("--- 对照版本\n")
         self.highlight.setDocument(self.text.document() if diff else None)
         self.text.setPlainText(text)
         kind = "已移除文件" if new is None else "当前文件"
+        if shown_bits := old_bits if new is None else bits:
+            kind += f" · POSIX 执行位 {shown_bits:03o}"
         self.hash.setText(f"{kind}  {len(data):,} 字节    SHA-256  {sha256(data).hexdigest()}")
         self.hash.setToolTip(self.hash.text())
 
@@ -350,10 +363,18 @@ class Submission(Panel):
         self.accept()
 
 
+def _pack_selected(row, lib):
+    folder = source(row, lib)
+    item = lib.state["items"].get(row.key, {})
+    if item.get("team_digest") and item.get("upstream_digest") == row.pkg.digest:
+        return pack(folder, row.pkg.digest, retained=(item["team_digest"], item["team_execute"]))
+    return pack(folder, row.pkg.digest)
+
+
 def _pack_source(row, lib, snapshot):
     if not _shareable_to(row, snapshot["team_id"]):
         raise TeamError("请重新选择个人技能或本团队的可用来源")
-    raw = pack(source(row, lib), row.pkg.digest)
+    raw = _pack_selected(row, lib)
     cases = snapshot["suites"].get(row.pkg.slug, [])
     return raw, PackageFiles.read(raw, cases=cases)
 
@@ -391,9 +412,7 @@ def submit(window, panel):
             bundle=encode_bundle(raw),
         )
         dialog.deleteLater()
-        if raw != run_busy(
-            panel, "正在复核预览过的文件…", lambda: pack(source(row, lib), pkg.digest)
-        ):
+        if raw != run_busy(panel, "正在复核预览过的文件…", lambda: _pack_selected(row, lib)):
             raise TeamError("预览后来源已改变，请重新提交")
         panel.request(
             "submit",

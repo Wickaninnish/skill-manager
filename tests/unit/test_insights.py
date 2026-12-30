@@ -6,7 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt, QThreadPool, QTimer
+from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QStyle, QStyleOptionButton
@@ -311,6 +311,37 @@ def test_keyboard_actions_use_highlighted_row_and_have_names(catalog, monkeypatc
     w.grid.setFocus()
     QTest.keyClick(w.grid, Qt.Key.Key_Enter)
     assert len(shown) == 1 and shown[0][0] == "alpha" and shown[0][1] < w.height()
+
+
+def test_rebuilding_cells_keeps_current_skill_when_the_inspector_takes_focus(catalog, monkeypatch):
+    w, *_ = catalog
+    shown = []
+
+    def capture(panel):
+        shown.append(panel.findChild(Inspector).row.pkg.name)
+        return 0
+
+    monkeypatch.setattr(Panel, "exec", capture)
+    # Allow Qt to dispose of old row buttons before creating new inspector controls.
+    for turn in range(8):
+        if turn:
+            w.grid.setCurrentCell(0, 2)
+            w.render()
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        w.grid.setFocus()
+        QTest.keyClick(w.grid, Qt.Key.Key_Down)
+        assert w.grid.currentRow() == 1 and w.picked == "alpha"
+        QTest.keyClick(w.grid, Qt.Key.Key_Return)
+        assert w.inspector.action.hasFocus()
+        assert w.grid.currentRow() == 1 and w.more_actions.isEnabled()
+        w.resize(940, 590)
+        settle()
+        w.grid.setFocus()
+        QTest.keyClick(w.grid, Qt.Key.Key_Enter)
+        assert shown == ["alpha"] and not w.selected()
+        shown.clear()
+        w.resize(1340, 826)
+        settle()
 
 
 def test_preview_resize_and_shortcuts_keep_the_selected_issue_and_batch(catalog):

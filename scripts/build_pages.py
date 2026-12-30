@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import tomllib
 from pathlib import Path
 from string import Template
 
@@ -12,8 +13,10 @@ SOURCE = ROOT / "site"
 DEST = ROOT / "build/pages/skill-manager"
 URL = "https://wickaninnish.github.io/skill-manager/"
 REPO = "https://github.com/Wickaninnish/skill-manager"
-VERSION = "2.2.0"
-ARCHIVE = f"SkillManager-{VERSION}-UI-unified-windows-x64.zip"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))["tool"]["poetry"][
+    "version"
+]
+ARCHIVE = f"SkillManager-{VERSION}-windows-x64.zip"
 RELEASE = f"{REPO}/releases/tag/v{VERSION}"
 DOWNLOAD = f"{REPO}/releases/download/v{VERSION}/{ARCHIVE}"
 ASSETS = (

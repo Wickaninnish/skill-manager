@@ -154,6 +154,15 @@ def test_each_operation_requires_its_own_typed_result(samples, op):
         ("detail", ("attestations",), []),
         ("detail", ("results", 0, "passed"), False),
         ("detail", ("cases",), []),
+        ("detail", ("approval", "decision", "action"), "promote"),
+        ("detail", ("approval", "decision", "actor"), "PRIVATE-DATA"),
+        ("detail", ("approval", "report", "suite_revision"), -1),
+        ("detail", ("approval", "report", "results", 0, "passed"), False),
+        ("detail", ("approval", "report", "attestations"), []),
+        ("detail", ("approval", "report", "evaluation"), True),
+        ("detail", ("reevaluation", "decision", "comment"), "PRIVATE-DATA"),
+        ("detail", ("reevaluation", "evaluation"), 0),
+        ("detail", ("reevaluation",), None),
     ],
 )
 def test_reject_wrong_types_invalid_states_unrepresentable_dates_and_missing_evidence(
@@ -184,3 +193,18 @@ def test_client_rejects_unknown_ops_and_excessive_or_conflicting_rows(samples):
     first = next(x for x in history["releases"] if x["current"])
     history["releases"].insert(0, dict(first, id=800))
     invalid(history, "history")
+
+
+def test_permission_metadata_and_unconfirmed_records_cannot_bypass_evidence_checks(samples):
+    record = deepcopy(samples["detail"])
+    for bad in (False, 0, -1, 0o020, 0o755, "111"):
+        record["files"][0]["execute"] = bad
+        invalid(record, "detail")
+    record["files"][0]["execute"] = 0o111
+    assert validate(record, "detail") == record
+    record["approval"]["legacy_attempts"] = []
+    invalid(record, "detail")
+    record["approval"]["report"] = None
+    assert validate(record, "detail") == record
+    record["approval"]["legacy_attempts"] = [{"task": "PRIVATE-DATA"}]
+    invalid(record, "detail")

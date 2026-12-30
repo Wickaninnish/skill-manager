@@ -19,6 +19,7 @@ from .data_path import learning_database
 from .experience import CREATE, IMPROVE, ROUTE, RULE, SECRET
 from .learning import location
 from .packages import LibraryError, component, copy_package, inspect, key_for, linked
+from .paths import long_path
 from .retrospective import substitute
 from .storage import change, destination, signature
 
@@ -155,32 +156,56 @@ def _hook_program():
 def validate_hook_runtime(store):
     """Require a working local installation only when creating the configuration."""
     for part in _hook_program():
-        if isinstance(part, Path) and not part.is_file():
+        if isinstance(part, Path) and not long_path(part).is_file():
             raise LibraryError(f"找不到提示程序，请检查安装目录。\n{part}")
     database = learning_database(store.path)
-    if not database.is_file() or linked(database) or database.resolve() != database:
+    if not long_path(database).is_file() or linked(database) or database.resolve() != database:
         raise LibraryError("学习数据库缺失或已重定向，请检查仓库位置")
 
 
-def hook_config(store, usage=False):
+# Codex counts Windows PowerShell and the packaged runner's cold start against
+# this budget. A local observation may have been written before stdout arrives.
+HOOK_TIMEOUT_SECONDS = 8 if os.name == "nt" else 2
+
+
+def hook_config(store, usage=False, *, match_existing=True):
     database = learning_database(store.path)
-    if database != store.path:
-        # Keep an exact pre-upgrade configuration removable. New configurations
-        # use the physical file so a hook running outside this MSIX sees the same data.
-        path = hook_target(store)
-        if path.is_file():
-            old = _hook_text(store.path, store.scope, usage)
-            if _matches(path, path.lstat(), old.encode("utf8")):
-                return old
-    return _hook_text(database, store.scope, usage)
+    current = _hook_text(database, store.scope, usage)
+    if not match_existing:
+        return current
+    # Older releases used a two-second budget, sometimes the logical MSIX path
+    # or no PowerShell call operator. Only accept their exact bytes for removal.
+    path = long_path(hook_target(store))
+    if path.is_file():
+        original = path.lstat()
+        if _matches(path, original, current.encode("utf8")):
+            return current
+        for source in dict.fromkeys((database, store.path)):
+            for legacy in (False, True):
+                old = _hook_text(source, store.scope, usage, legacy=legacy, timeout=2)
+                if old != current and _matches(path, original, old.encode("utf8")):
+                    return old
+    return current
 
 
-def _hook_text(database, scope, usage):
+def hook_argv(database, scope):
+    """Arguments for a direct subprocess invocation without a command interpreter."""
+    return [*map(str, _hook_program()), str(database), scope]
+
+
+def _hook_text(database, scope, usage, *, legacy=False, timeout=HOOK_TIMEOUT_SECONDS):
     # Exact byte comparisons must still work if the runner has gone missing.
-    args = [*map(str, _hook_program()), str(database), scope]
-    if any(re.search(r"""[\r\n"'&|<>%$!^;()]""", arg) or chr(96) in arg for arg in args):
+    args = hook_argv(database, scope)
+    if any(
+        re.search(r"""[\x00-\x1f"'&|<>%$!^;()`\u2018-\u201f\u2028\u2029]""", arg) for arg in args
+    ):
         raise LibraryError("当前路径包含命令特殊字符，无法安全生成提示配置。仍可使用手动试匹配。")
-    handler = dict(type="command", command=subprocess.list2cmdline(args), timeout=2)
+    command = subprocess.list2cmdline(args)
+    # Codex on Windows passes this string to PowerShell. A quoted executable
+    # is a string expression unless invoked with the call operator.
+    if os.name == "nt" and command.startswith('"') and not legacy:
+        command = "& " + command
+    handler = dict(type="command", command=command, timeout=timeout)
     hooks = {"UserPromptSubmit": [{"hooks": [handler]}]}
     if usage:
         hooks["PostModelRequest"] = [{"hooks": [{**handler, "async": True}]}]
@@ -193,7 +218,7 @@ def hook_target(store):
     home = Path.home().resolve()
     global_config = Path(os.environ.get("CODEX_HOME") or home / ".codex").resolve()
     if (
-        not store.project.is_dir()
+        not long_path(store.project).is_dir()
         or location(store.project) != store.scope
         or store.project == home
         or store.project.parent == store.project
@@ -207,7 +232,7 @@ def hook_target(store):
 
 
 def _check_parent(store, path, original):
-    if hook_target(store) != path or not os.path.samestat(original, path.parent.stat()):
+    if long_path(hook_target(store)) != path or not os.path.samestat(original, path.parent.stat()):
         raise LibraryError("项目配置目录已变化，请重新检查")
 
 
@@ -234,12 +259,14 @@ def _publish(source, path):
 
 
 def change_hook(store, content, *, remove=False):
-    if content not in (hook_config(store), hook_config(store, True)):
+    if not any(
+        content == hook_config(store, usage, match_existing=remove) for usage in (False, True)
+    ):
         raise LibraryError("程序路径已变化，请重新预览")
     if not remove:
         validate_hook_runtime(store)
-    path = hook_target(store)
-    temporary = path.with_name(f".sm-hooks-{uuid.uuid4().hex}.tmp")
+    path = long_path(hook_target(store))
+    temporary = long_path(path.with_name(f".sm-hooks-{uuid.uuid4().hex}.tmp"))
     data = content.encode("utf8")
     if remove:
         if not path.is_file():
@@ -291,7 +318,9 @@ def change_hook(store, content, *, remove=False):
         if not _matches(temporary, original, data):
             raise LibraryError("提示配置写入不完整，未发布")
         validate_hook_runtime(store)
-        if content not in (hook_config(store), hook_config(store, True)):
+        if not any(
+            content == hook_config(store, usage, match_existing=False) for usage in (False, True)
+        ):
             raise LibraryError("学习库或程序路径已变化，请重新预览")
         _publish(temporary, path)
     finally:

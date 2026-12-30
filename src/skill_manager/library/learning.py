@@ -8,7 +8,7 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from ..context_hook import source_stamp
+from ..context_hook import database_uri, source_stamp
 from .data_path import learning_database
 from .experience import (
     CREATE,
@@ -26,6 +26,7 @@ from .experience import (
 )
 from .manager import effective_undos
 from .packages import LibraryError, inspect, key_for, linked
+from .paths import long_path
 from .projects import project_key
 from .storage import destination
 
@@ -107,6 +108,28 @@ def _slot(write):
     return key_for(write["root"], os.path.normcase(write["leaf"]))
 
 
+def _library_writes(folder, after):
+    """Read only the writes since the preceding batch, including restores."""
+    path = folder / "library.db"
+    if linked(path) or linked(folder) or folder.resolve() != folder.absolute():
+        raise LibraryError("技能库位置已变化")
+    if not long_path(path).exists():
+        # A standalone learning store can have an external catalog and no library.
+        return -1, {}
+    latest = {}
+    uri = database_uri(path.absolute()) + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=1)) as library:
+        library.execute("BEGIN")
+        end = library.execute("SELECT COALESCE(MAX(id),0) FROM history").fetchone()[0]
+        if after is not None:
+            for event, body in library.execute(
+                "SELECT id,body FROM history WHERE id>? ORDER BY id DESC", (after,)
+            ):
+                for write in json.loads(body)["files"]:
+                    latest.setdefault(_slot(write), event)
+    return end, latest
+
+
 def _read_changes(lib, record):
     """Read the exact targets of the committed change, never a path supplied by a task."""
     events = lib.history()
@@ -129,38 +152,11 @@ def _read_changes(lib, record):
     return observed
 
 
-def _take_anchors(db, scope, folder):
-    """An undo or a later write to the same destination breaks continuity, even if undone."""
-    rows = db.execute(
-        """SELECT a.*, d.state, d.event AS approved FROM change_anchors a
-           LEFT JOIN decisions d ON d.project=a.project AND d.id=a.decision
-           WHERE a.project=?""",
-        (scope,),
-    ).fetchall()
-    if not rows:
-        return {}
-    db.execute("DELETE FROM change_anchors WHERE project=?", (scope,))
-    # Block the pre-change scan on every affected path, including reverted ones.
-    result = {r["source"]: (0, "") for r in rows}
-    try:
-        path = folder / "library.db"
-        if linked(path) or linked(folder) or folder.resolve() != folder.absolute():
-            return result
-        latest = {}
-        uri = path.absolute().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True, timeout=1)) as library:
-            for event, body in library.execute(
-                "SELECT id,body FROM history WHERE id>=? ORDER BY id DESC",
-                (min(r["event"] for r in rows),),
-            ):
-                for write in json.loads(body)["files"]:
-                    latest.setdefault(_slot(write), event)
-    except (OSError, ValueError, RuntimeError, TypeError, KeyError, sqlite3.Error):
-        return result
-    for r in rows:
-        if r["state"] == "已采用" and r["approved"] == r["event"] == latest.get(r["slot"]):
-            result[r["source"]] = (r["at"], r["version"])
-    return result
+def _source_slot(path):
+    # The same root and leaf keys as Library.register and _slot. Do not resolve
+    # paths supplied by history, or reopen the source while saving a scan.
+    folder = Path(path)
+    return key_for(key_for("root", location(folder.parent)), os.path.normcase(folder.name))
 
 
 class Learning:
@@ -181,6 +177,8 @@ class Learning:
                     PRIMARY KEY(project,id));
                 CREATE TABLE IF NOT EXISTS examined(
                     project TEXT, thread TEXT, updated INTEGER, PRIMARY KEY(project,thread));
+                CREATE TABLE IF NOT EXISTS scan_state(
+                    project TEXT PRIMARY KEY, generation INTEGER, event INTEGER, windows TEXT);
                 CREATE TABLE IF NOT EXISTS observations(
                     project TEXT, turn TEXT, hits TEXT, tokens INTEGER, PRIMARY KEY(project,turn));
                 CREATE TABLE IF NOT EXISTS recording_paused(project TEXT PRIMARY KEY);
@@ -212,7 +210,7 @@ class Learning:
 
     @contextmanager
     def db(self):
-        db = sqlite3.connect(learning_database(self.path), timeout=2)
+        db = sqlite3.connect(long_path(learning_database(self.path).absolute()), timeout=2)
         db.row_factory = sqlite3.Row
         try:
             with db:
@@ -247,6 +245,7 @@ class Learning:
                 "tasks",
                 "task_details",
                 "examined",
+                "scan_state",
                 "decisions",
                 "observations",
                 "feedback_notes",
@@ -332,11 +331,122 @@ class Learning:
             # The actual decision and rollback record are independent of this optional baseline.
             return 0
 
+    def _observed_sources(self, db, current, versions, previous, last_event):
+        """Earliest admissible start per unchanged source or approved installation."""
+        anchors = {
+            r["source"]: r
+            for r in db.execute(
+                """SELECT a.*, d.state, d.event AS approved FROM change_anchors a
+                   LEFT JOIN decisions d ON d.project=a.project AND d.id=a.decision
+                   WHERE a.project=?""",
+                (self.scope,),
+            )
+        }
+        db.execute("DELETE FROM change_anchors WHERE project=?", (self.scope,))
+        if not current:
+            return None, {}
+        try:
+            since = [a["event"] - 1 for a in anchors.values()]
+            if last_event is not None:
+                since.append(last_event)
+            event, writes = _library_writes(self.path.parent, min(since, default=None))
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError, sqlite3.Error):
+            return None, {}
+
+        old = json.loads(previous["versions"])
+        observed = {}
+        for path, package in current.items():
+            source = key_for(path)
+            if source in anchors:
+                # Never fall back to a pre-change scan for a revoked or superseded write.
+                a = anchors[source]
+                if (
+                    a["state"] == "已采用"
+                    and a["approved"] == a["event"] == writes.get(a["slot"])
+                    and a["version"] == versions[source]
+                ):
+                    observed[source] = (a["at"] + 1, a["decision"])
+                continue
+            if last_event is not None and (
+                event < last_event
+                or (last_event == -1 and event != -1)
+                or (writes and writes.get(_source_slot(path), -1) > last_event)
+            ):
+                # A write followed by a restore can leave the same digest at both ends.
+                continue
+            if previous["checked"] > 0 and (
+                old.get(source) == versions[source] or old.get(path) == list(package)
+            ):
+                observed[source] = (previous["checked"], None)
+        return event, observed
+
+    def _scan_windows(self, db, sessions, attempted, current, previous, now, versions):
+        """Keep the original, closed observation interval for unprocessed sessions only.
+
+        A window stores only session/source keys and lower time bounds, not paths,
+        versions or messages. Each later scan must independently confirm the source
+        against the preceding catalog, so a broken observation cannot be revived.
+        """
+        row = db.execute("SELECT * FROM scan_state WHERE project=?", (self.scope,)).fetchone()
+        event, observed = self._observed_sources(
+            db, current, versions, previous, row["event"] if row else None
+        )
+        if event is None:
+            db.execute("DELETE FROM scan_state WHERE project=?", (self.scope,))
+            return {}, {}
+        pending = {key for tid, key in sessions.items() if tid not in attempted}
+        retained, available = [], {}
+        if (
+            row
+            and row["generation"] == previous["generation"]
+            and row["windows"] != "[]"
+            and observed
+            and sessions
+            and previous["checked"] <= now
+        ):
+            active = {
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM decisions WHERE project=? AND state='已采用'", (self.scope,)
+                )
+            }
+            for keys, end, bounds in json.loads(row["windows"]):
+                # Intersect, never expand, a group's original scope and time range.
+                bounds = {
+                    source: (start, decision)
+                    for source, (start, decision) in bounds.items()
+                    if source in observed and (not decision or decision in active)
+                }
+                remaining = pending.intersection(keys)
+                pending.difference_update(keys)
+                if bounds and remaining:
+                    retained.append((sorted(remaining), end, bounds))
+                for key in keys:
+                    available[key] = (end, bounds)
+        if pending and observed and previous["checked"] <= now:
+            retained.append((sorted(pending), now, observed))
+        db.execute(
+            "INSERT OR REPLACE INTO scan_state VALUES (?,?,?,?)",
+            (self.scope, previous["generation"] + 1, event, json.dumps(retained)),
+        )
+        return observed, available
+
     def ingest(
-        self, tasks, cursors, current, previous, message, now=None, *, limited=(), attempted=()
+        self,
+        tasks,
+        cursors,
+        current,
+        previous,
+        message,
+        now=None,
+        *,
+        limited=(),
+        attempted=(),
+        sessions=None,
     ):
         now = int(now or time.time())
-        old = json.loads(previous["versions"])
+        if previous["project"] != self.scope:
+            raise LibraryError("学习设置或记录已变化，已放弃本次读取")
         # A before/after fingerprint does not need a catalog of every local path and name.
         versions = {key_for(path): key_for(*source) for path, source in current.items()}
         with self.db() as db:
@@ -347,7 +457,10 @@ class Learning:
             )
             if not updated.rowcount:
                 raise LibraryError("学习设置或记录已变化，已放弃本次读取")
-            anchors = _take_anchors(db, self.scope, self.path.parent)
+            sessions = sessions or {}
+            observed, deferred = self._scan_windows(
+                db, sessions, attempted, current, previous, now, versions
+            )
             for t in tasks:
                 prior = db.execute(
                     "SELECT body FROM tasks WHERE project=? AND id=?", (self.scope, t.key)
@@ -367,31 +480,39 @@ class Learning:
                     t.evidence.extend(e for e in known.values() if e.path and e.path not in current)
                 # A current install alone cannot establish a historical version.
                 for e in t.evidence:
-                    observed = current.get(e.path)
+                    package = current.get(e.path)
                     if (
-                        not observed
+                        not package
                         or e.digest
-                        or (e.version and e.version != observed[1])
-                        or observed[0] != e.name
+                        or (e.version and e.version != package[1])
+                        or package[0] != e.name
                         or not 0 < t.started <= t.stamp <= now
                     ):
                         continue
                     source = key_for(e.path)
-                    if source in anchors:
-                        at, version = anchors[source]
-                        matched = (
-                            at < t.started
-                            and version == versions[source]
-                            and e.kind in STRONG
-                            and not t.incomplete
-                            and t.status == "completed"
-                        )
-                    else:
-                        matched = 0 < previous["checked"] <= t.started and (
-                            old.get(source) == versions[source] or old.get(e.path) == list(observed)
-                        )
-                    if matched:
-                        e.version, e.digest = observed[1:]
+                    if source not in observed:
+                        continue
+                    start, decision = observed[source]
+                    if start <= t.started and not decision:
+                        e.version, e.digest = package[1:]
+                        continue
+                    if e.kind not in STRONG or t.incomplete or t.status != "completed":
+                        continue
+                    if start > t.started:
+                        end, bounds = deferred.get(sessions.get(t.thread), (0, {}))
+                        if (
+                            t.thread not in cursors
+                            or source not in bounds
+                            or not bounds[source][0] <= t.started <= t.stamp <= end
+                            or any(
+                                other.kind in STRONG
+                                and other.path != e.path
+                                and other.name.casefold() == e.name.casefold()
+                                for other in t.evidence
+                            )
+                        ):
+                            continue
+                    e.version, e.digest = package[1:]
                 # Preserve the 1.0 task body while an older portable version may still run.
                 content = asdict(t)
                 content.pop("note")

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication
 
 from skill_manager import __version__
 from skill_manager.library.manager import Library
+from skill_manager.library.paths import clean_path, io_path, long_path
 
 from .widgets import STYLES, fit_to_screen, notice
 from .window import Window
@@ -72,7 +73,7 @@ def launch(
         notice(
             None,
             "无法打开本地技能库",
-            f"{location}\n{exc}\n请核对目录及访问权限。也可以通过 --data-dir 指定独立仓库。",
+            f"{location}\n{exc}\n请核对目录和访问权限。若路径过长，可通过 --data-dir 指定较短的独立仓库目录。",
         )
         return 1
     if project is None:
@@ -128,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("指定项目或学习页时不能同时使用 --no-discovery")
     options = {}
     if args.project:
-        if not args.project.is_dir():
+        if not long_path(args.project.absolute()).is_dir():
             parser.error("请选择可访问的项目目录")
         options["project"] = args.project.resolve()
     if args.evolution:
@@ -159,13 +160,15 @@ def self_check() -> int:
     from .diagnosis import Diagnosis
 
     app = application()
-    with tempfile.TemporaryDirectory(prefix="skill-manager-check-") as folder:
-        tmp = Path(folder)
+    # Let TemporaryDirectory clean up even when nested package digests exceed MAX_PATH.
+    temp = io_path(Path(tempfile.gettempdir()).resolve())
+    with tempfile.TemporaryDirectory(prefix="sm-check-", dir=temp) as folder:
+        tmp = clean_path(folder)
         lib = Library(tmp / "library")
         source, target = tmp / "sample", tmp / "platform"
-        source.mkdir()
-        target.mkdir()
-        (source / "SKILL.md").write_text("---\nname: sample\n---\n样例", encoding="utf8")
+        io_path(source).mkdir()
+        io_path(target).mkdir()
+        (io_path(source) / "SKILL.md").write_text("---\nname: sample\n---\n样例", encoding="utf8")
         rid = lib.register("Sample", target)
         with Catalog(source) as catalog:
             lib.install(catalog.rows, [rid])
@@ -180,8 +183,10 @@ def self_check() -> int:
         panel.close()
         # Exercise the packaged code with two local manifests and no host process.
         second = tmp / ".agents" / "skills" / "alias"
-        second.mkdir(parents=True)
-        (second / "SKILL.md").write_text("---\nname: sample\nversion: 2\n---\n", encoding="utf8")
+        io_path(second).mkdir(parents=True)
+        (io_path(second) / "SKILL.md").write_text(
+            "---\nname: sample\nversion: 2\n---\n", encoding="utf8"
+        )
         first = target / "sample"
         plain = Snapshot({first: True, second: True}, "")
         rule = {first: True, second: False}
@@ -289,14 +294,15 @@ def check_evolution(tmp, app):
 
     from skill_manager.library.availability import Snapshot
     from skill_manager.library.codex_history import convert
+    from skill_manager.library.data_path import learning_database
     from skill_manager.library.experience import RULE, Proposal, Task
-    from skill_manager.library.improvements import hook_config
+    from skill_manager.library.improvements import hook_argv
     from skill_manager.library.learning import Learning, location
     from skill_manager.library.retrospective import prepare, validate_result
 
     library = Library(tmp / "learning-library")
     project = tmp / "example project"
-    project.mkdir()
+    io_path(project).mkdir()
     store = Learning(library.folder, project)
     prompt = "编写项目验收报告"
     tasks = [Task(str(i), str(i), 1700000000 + i, prompt, "completed") for i in range(3)]
@@ -333,7 +339,7 @@ def check_evolution(tmp, app):
         dict(
             type="commandExecution",
             id="check",
-            command=f"""pwsh -Command "git status; Get-Content '{path / "SKILL.md"}' -First 80" """,
+            command="""pwsh -Command "git status; Get-Content 'skills/check/SKILL.md' -First 80" """,
             status="completed",
             exitCode=0,
             aggregatedOutput="---\nname: check\n---\n# Instructions",
@@ -353,17 +359,16 @@ def check_evolution(tmp, app):
     if not ok or not QThreadPool.globalInstance().waitForDone(10000):
         return False
     rule = store.decide(Proposal(RULE, prompt, "核实测试结果", "", []), "已采用")
-    args = json.loads(hook_config(store))["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
-    if os.name != "nt":
-        import shlex
-
-        args = shlex.split(args)
+    # Never interpret the temporary directory or the Windows hook command as shell code.
+    args = hook_argv(learning_database(store.path), store.scope)
     event = {"cwd": str(project), "prompt": prompt, "hook_event_name": "UserPromptSubmit"}
 
     def run_hook(request=prompt):
         return subprocess.run(
             args,
-            cwd=project,
+            # The event carries the project. Keep CreateProcess in the shorter
+            # disposable parent because Windows limits the working directory.
+            cwd=tmp,
             capture_output=True,
             timeout=10,
             input=json.dumps({**event, "prompt": request}).encode(),
@@ -393,13 +398,13 @@ def check_repairs(tmp, app):
     lib = Library(tmp / "health-library")
     for root in (tmp / "local", tmp / "other"):
         folder = root / "review"
-        folder.mkdir(parents=True)
-        (folder / "SKILL.md").write_text(
+        io_path(folder).mkdir(parents=True)
+        (io_path(folder) / "SKILL.md").write_text(
             "---\nname: review\ndescription: review\n---\n[a](a.md)\n[b](b.md)", encoding="utf8"
         )
         lib.register(root.name, root)
     for name in ("a.md", "b.md"):
-        (tmp / "other/review" / name).write_text(name, encoding="utf8")
+        (io_path(tmp) / "other/review" / name).write_text(name, encoding="utf8")
     window = Window(lib, tmp, False)
     window.show()
     window.diagnostics()
@@ -428,4 +433,6 @@ def check_repairs(tmp, app):
     ok = ok and QThreadPool.globalInstance().waitForDone(10000)
     app.processEvents()
     lib.restore(lib.history()[0]["id"])
-    return ok and not any((tmp / "local/review" / name).exists() for name in ("a.md", "b.md"))
+    return ok and not any(
+        long_path(tmp / "local/review" / name).exists() for name in ("a.md", "b.md")
+    )

@@ -395,7 +395,9 @@ class ReleaseDetails(Panel):
             if not self.files.toPlainText():
                 self.files.setPlainText(
                     "\n\n".join(
-                        f"{f['path']}   ·   {f['size']:,} 字节\nSHA-256   {f['sha256']}"
+                        f"{f['path']}   ·   {f['size']:,} 字节"
+                        + (f"   ·   POSIX 执行位 {f['execute']:03o}" if "execute" in f else "")
+                        + f"\nSHA-256   {f['sha256']}"
                         for f in self.detail["files"]
                     )
                     or "未列出文件"
@@ -424,8 +426,55 @@ class ReleaseDetails(Panel):
                 info = "请审批者按当前用例重新评测，通过后才能发布。"
             if self.snapshot["me"]["id"] == r["author_id"]:
                 info += " 本版本由你提交，需其他审批者处理。"
-        cases = self.detail["cases"]
-        results = self.detail["results"]
+        sections = []
+        approval = self.detail.get("approval")
+        latest = self.detail.get("reevaluation")
+        if approval and latest:
+            original = approval["report"]
+            decision = approval["decision"]
+            heading = f"批准时评测   ·   {decision['actor']}   ·   {when(decision['at'])}"
+            if original:
+                sections.extend(
+                    self._report(
+                        original,
+                        f"{heading}   ·   {len(original['results'])} 项通过",
+                        f"规则修订 {original['suite_revision']}   ·   {decision['comment']}",
+                    )
+                )
+            else:
+                sections.append(
+                    (heading, "旧版服务已切换过此版本，未保存批准时的完整评测。请另查原审批资料。")
+                )
+                attempts = approval.get("legacy_attempts", [])
+                if attempts:
+                    sections.append(
+                        ("早期人工记录", f"列出最近 {len(attempts)} 条，无法确认哪些用于批准。")
+                    )
+                    for attempt in attempts:
+                        sections.append(
+                            (
+                                f"评测 {attempt['evaluation']} · 用例 {attempt['index'] + 1} · {manual_status(attempt)}",
+                                f"{attempt['task']}\n{manual_evidence(attempt)}",
+                            )
+                        )
+            switch = latest["decision"]
+            summary = f"最近切版重评   ·   {summary}"
+            info = (
+                f"规则修订 {latest['suite_revision']}   ·   {switch['actor']}   ·   "
+                f"{when(switch['at'])}\n{switch['comment']}\n{info}"
+            )
+        elif approval:
+            summary = f"批准时评测   ·   {summary}"
+        elif r["state"] in ("published", "retired"):
+            info = "服务仅返回一份评测，无法区分批准与后续重评。\n" + info
+        sections.extend(self._report(self.detail, summary, info))
+        self.body.present(sections)
+
+    @staticmethod
+    def _report(evidence, summary, info):
+        cases = evidence["cases"]
+        results = evidence["results"]
+        records = {row["index"]: row for row in evidence["attestations"]}
         sections = [(f"{summary}   ·   {len(cases)} 条自定义用例", info)]
         for index, test in sorted(enumerate(results, -3), key=lambda row: row[1]["passed"]):
             status = "通过" if test["passed"] else "未通过"
@@ -433,7 +482,7 @@ class ReleaseDetails(Panel):
             if index >= 0:
                 case = cases[index]
                 if case["kind"] == "manual":
-                    record = self.records.get(index)
+                    record = records.get(index)
                     status = manual_status(record)
                     if record:
                         text = manual_evidence(record)
@@ -444,7 +493,7 @@ class ReleaseDetails(Panel):
                 (f"用例 {i}   ·   {CASES[c['kind']][0]}", c["value"])
                 for i, c in enumerate(cases, 1)
             )
-        self.body.present(sections)
+        return sections
 
     def attestation(self):
         dialog = Attestation(self)

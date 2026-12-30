@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QVBoxLay
 
 from skill_manager.library.diagnostics import diagnose, inventory
 from skill_manager.library.health import PRIORITIES, batch_reason, order, priority
+from skill_manager.library.paths import long_path
 from skill_manager.library.projects import Journal
 from skill_manager.library.validation import donors
 
@@ -104,6 +105,7 @@ class Inspect(QRunnable):
         self.generation = generation
         self.project = window.project
         self.snapshot = window.snapshot
+        self.home = window.home
         self.rows = list(window.rows)
         self.roots = window.lib.roots
         self.errors = list(window.lib.errors)
@@ -114,11 +116,11 @@ class Inspect(QRunnable):
             units = inventory(
                 SimpleNamespace(roots=self.roots), self.rows, self.snapshot, self.project
             )
-            report = diagnose(units, self.snapshot.warning, self.errors)
+            report = diagnose(units, self.snapshot.warning, self.errors, home=self.home)
             report.project = self.project.resolve() if self.project else None
             ignored = (
                 Journal(self.folder, self.project or self.folder).ignored()
-                if (self.folder / "governance.db").exists()
+                if long_path(self.folder / "governance.db").exists()
                 else set()
             )
             result = Findings(report, ignored)

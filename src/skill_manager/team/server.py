@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import io
 import ipaddress
 import os
 import socket
@@ -14,8 +15,10 @@ from pathlib import Path
 
 from skill_manager import __version__
 from skill_manager.library.packages import LibraryError, component, linked
+from skill_manager.library.paths import io_path
 
 from .protocol import (
+    DETAIL_HEADER,
     MAX_REQUEST,
     MAX_RESPONSE,
     OPERATIONS,
@@ -111,7 +114,13 @@ class TeamAPI:
             raise TeamError("请求字段无效")
         if op != "snapshot" and (not isinstance(fields.get("_team"), str) or not fields["_team"]):
             raise TeamError("请先核对团队身份", 409)
-        return await asyncio.to_thread(self.registry.call, token, op, **fields)
+        result = await asyncio.to_thread(self.registry.call, token, op, **fields)
+        if op == "detail" and headers.get(DETAIL_HEADER.lower().encode("ascii")) != b"1":
+            result.pop("approval", None)
+            result.pop("reevaluation", None)
+            for item in result["files"]:
+                item.pop("execute", None)
+        return result
 
 
 def make_server(registry, host="127.0.0.1", port=8765, *, cert=None, key=None):
@@ -150,8 +159,8 @@ def make_server(registry, host="127.0.0.1", port=8765, *, cert=None, key=None):
         limit_concurrency=24,
         timeout_keep_alive=4,
         timeout_graceful_shutdown=30,
-        ssl_certfile=str(cert) if cert else None,
-        ssl_keyfile=str(key) if key else None,
+        ssl_certfile=str(io_path(Path(cert).absolute())) if cert else None,
+        ssl_keyfile=str(io_path(Path(key).absolute())) if key else None,
     )
     return uvicorn.Server(config)
 
@@ -160,7 +169,12 @@ def self_check():
     """Connect through a real loopback socket and a temporary registry."""
     from .client import Client
 
-    with tempfile.TemporaryDirectory(prefix="team-check-") as tmp, socket.socket() as sock:
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="team-check-", dir=io_path(Path(tempfile.gettempdir()).resolve())
+        ) as tmp,
+        socket.socket() as sock,
+    ):
         registry = Registry(Path(tmp))
         initial = registry.create("自检空间", "管理员")
         sock.bind(("127.0.0.1", 0))
@@ -206,13 +220,13 @@ def _issue(registry, args):
         print("请妥善保存管理员令牌，仅显示一次。")
         issue(lambda token: print(token, flush=True))
         return
-    path = args.token_file.absolute()
+    path = io_path(args.token_file.absolute())
     component(path.name)
     if path.resolve() != path or linked(path) or path.exists():
         raise TeamError("请选择尚不存在且未重定向的令牌文件")
     if path.name.casefold() in {"team.db", "team.db-wal", "team.db-shm", "team.db-journal"}:
         raise TeamError("令牌不能写入数据库位置")
-    if args.action == "init" and path.parent == args.data_dir.absolute():
+    if args.action == "init" and path.parent == io_path(args.data_dir.absolute()):
         path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     if not path.parent.is_dir():
         raise TeamError("请选择已有目录保存令牌文件")
@@ -240,6 +254,12 @@ def _issue(registry, args):
 
 
 def main(argv=None):
+    # The Windows console handles Unicode natively. Redirected PyInstaller
+    # streams otherwise inherit the machine code page, even in UTF-8 shells.
+    if os.name == "nt":
+        for stream in (sys.stdout, sys.stderr):
+            if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description="Skill Manager 团队服务")
     parser.add_argument("--version", action="version", version=f"Skill Manager Team {__version__}")
     parser.add_argument("--self-check", action="store_true", help="在本机临时目录自检")
@@ -272,7 +292,7 @@ def main(argv=None):
         if not args.action:
             parser.print_help()
             return 0
-        folder = args.data_dir.absolute()
+        folder = io_path(args.data_dir.absolute())
         if folder.resolve() != folder or linked(folder):
             raise TeamError("请选择未重定向的本地团队目录")
         if args.action not in ("init", "restore") and not (folder / "team.db").is_file():

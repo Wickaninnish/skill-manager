@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .protocol import (
+    DETAIL_HEADER,
     MAX_REQUEST,
     MAX_RESPONSE,
     OPERATIONS,
@@ -154,6 +155,7 @@ class Client(Session):
                     "Accept": "application/json",
                     "Authorization": "Bearer " + token,
                     "Connection": "close",
+                    **({DETAIL_HEADER: "1"} if op == "detail" else {}),
                 },
             )
             response = connection.getresponse()

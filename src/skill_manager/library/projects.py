@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .availability import Snapshot, listing_path
 from .packages import LibraryError
+from .paths import io_path
 
 
 def project_key(project: Path) -> str:
@@ -96,7 +97,7 @@ class Journal:
 
     @contextmanager
     def connection(self):
-        db = sqlite3.connect(self.file)
+        db = sqlite3.connect(io_path(self.file))
         try:
             with db:
                 yield db

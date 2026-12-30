@@ -11,6 +11,7 @@ import pytest
 from skill_manager.library import storage
 from skill_manager.library.manager import Library
 from skill_manager.library.packages import LibraryError, digest
+from skill_manager.library.paths import io_path
 from skill_manager.library.sources import Catalog
 
 CHILD = """
@@ -103,7 +104,7 @@ def crash(tmp_path, mode):
 @pytest.mark.parametrize("mode", ["stage", "old", "new", "install", "one", "committed"])
 def test_restart_protects_the_entire_interrupted_operation_without_moving_files(tmp_path, mode):
     folder, roots = crash(tmp_path, mode)
-    (note,) = folder.glob(".sm-pending-*.json")
+    (note,) = io_path(folder).glob(".sm-pending-*.json")
     payload = note.read_bytes()
     entries = json.loads(payload)["files"]
     assert {Path(item["target"]) for item in entries} == {root / "demo" for root in roots}
@@ -136,7 +137,7 @@ def test_restart_protects_the_entire_interrupted_operation_without_moving_files(
 def test_verified_manual_recovery_releases_hold_only_after_artifacts_are_moved(tmp_path):
     folder, roots = crash(tmp_path, "old")
     app = Library(folder)
-    (note,) = folder.glob(".sm-pending-*.json")
+    (note,) = io_path(folder).glob(".sm-pending-*.json")
     vault = tmp_path / "verified"
     vault.mkdir()
     for entry in json.loads(note.read_bytes())["files"]:
@@ -150,7 +151,7 @@ def test_verified_manual_recovery_releases_hold_only_after_artifacts_are_moved(t
         new.rename(vault / new.name)
     app.inventory()
     assert app.recovery_warnings
-    note.rename(vault / note.name)
+    note.rename(io_path(vault) / note.name)
     (row,) = app.inventory()
     assert not app.recovery_warnings and not row.problem
     offers, errors = app.check([row])
@@ -187,7 +188,7 @@ def test_legacy_artifacts_hold_only_their_platform_and_are_never_imported(tmp_pa
 
 def test_malformed_or_modified_note_refuses_writes_but_keeps_history_accessible(tmp_path):
     folder, roots = crash(tmp_path, "one")
-    (note,) = folder.glob(".sm-pending-*.json")
+    (note,) = io_path(folder).glob(".sm-pending-*.json")
     altered = note.read_bytes().replace(b"demo", b"other")
     note.write_bytes(altered)
     app = Library(folder)
@@ -208,13 +209,13 @@ def test_changed_record_during_staging_is_not_deleted_or_published(tmp_path, mon
     def edit_record(src, dst, *args, **kwargs):
         copy(src, dst, *args, **kwargs)
         if dst.name.startswith(".sm-new-"):
-            (record,) = app.folder.glob(".sm-pending-*.json")
+            (record,) = io_path(app.folder).glob(".sm-pending-*.json")
             record.write_bytes(b"external change")
 
     monkeypatch.setattr(storage, "copy_package", edit_record)
     with pytest.raises(LibraryError, match="清单已变化"):
         install(app, skill(tmp_path / "source"), [rid])
-    (record,) = app.folder.glob(".sm-pending-*.json")
+    (record,) = io_path(app.folder).glob(".sm-pending-*.json")
     assert record.read_bytes() == b"external change" and not list(platform.iterdir())
     assert not app.history() and not app.inventory() and app.recovery_warnings
 

@@ -18,6 +18,7 @@ from skill_manager.desktop.app import Window, application
 from skill_manager.desktop.widgets import Choice, Panel, checked
 from skill_manager.library.manager import Library
 from skill_manager.library.packages import LibraryError
+from skill_manager.library.paths import io_path
 from skill_manager.library.sources import Catalog
 
 
@@ -408,9 +409,10 @@ def test_interrupted_operation_preserves_paths_and_offers_read_only_history(desk
     marker.write_bytes(b"incomplete record")
     leftovers = [root / f".sm-old-{i:032x}" for i in range(24)]
     for path in leftovers:
-        path.mkdir()
-        (path / "SKILL.md").write_text("original", encoding="utf8")
-    before = {p: p.read_bytes() for p in [marker, *root.rglob("SKILL.md")]}
+        io_path(path).mkdir()
+        (io_path(path) / "SKILL.md").write_text("original", encoding="utf8")
+    before = {p: p.read_bytes() for p in [marker, *io_path(root).rglob("SKILL.md")]}
+    assert len(before) == 26
     w.refresh()
     settle()
     assert w.recovery.isVisible() and not w.issues.isVisible()
@@ -452,12 +454,12 @@ def test_interrupted_operation_preserves_paths_and_offers_read_only_history(desk
     press(w.recovery_details)
     press(w.recovery_history)
     assert panels == ["核对操作历史", "文件操作待核对", "核对操作历史"]
-    assert before == {p: p.read_bytes() for p in [marker, *root.rglob("SKILL.md")]}
+    assert before == {p: p.read_bytes() for p in [marker, *io_path(root).rglob("SKILL.md")]}
     assert not messages and len(lib.history()) == 1
     verified = source.with_name("verified")
     verified.mkdir()
     for path in [marker, *leftovers]:
-        path.rename(verified / path.name)
+        io_path(path).rename(io_path(verified) / path.name)
     w.refresh_page()
     settle()
     assert not w.recovery.isVisible() and not w.issues.isVisible() and original.exists()

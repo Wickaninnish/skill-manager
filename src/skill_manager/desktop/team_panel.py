@@ -504,7 +504,11 @@ class TeamPanel(Panel):
             return "副本待核对"
         if row.team_release_id != release["id"]:
             return "版本不同"
-        if row.pkg.digest != release["digest"]:
+        item = self.host.lib.state["items"].get(row.key, {})
+        remote = item.get("team_digest", row.pkg.digest)
+        if remote != release["digest"] or (
+            item.get("team_digest") and row.pkg.digest != item.get("upstream_digest")
+        ):
             return "内容不同"
         return "已安装" if row.targets else "仅仓库"
 

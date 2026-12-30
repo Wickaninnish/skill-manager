@@ -1,7 +1,7 @@
 """Disposable, fully local team walkthrough. Uses the same registry and permission checks."""
 
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QDialog, QVBoxLayout
 from skill_manager.library.availability import Snapshot
 from skill_manager.library.manager import Library
 from skill_manager.library.packages import inspect
+from skill_manager.library.paths import clean_path, io_path
 from skill_manager.team.bundle import pack
 from skill_manager.team.client import LocalClient
 from skill_manager.team.integration import prepare_install
@@ -29,13 +30,14 @@ GUIDE = {
 
 
 def _example(source, name, description, body, version, files=None):
-    source.mkdir(parents=True, exist_ok=True)
-    (source / "SKILL.md").write_text(
+    directory = io_path(source)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "SKILL.md").write_text(
         f"---\nname: {name}\ndescription: {description}\nversion: '{version}'\n---\n\n{body}\n",
         encoding="utf8",
     )
     for key, text in (files or {}).items():
-        path = source / key
+        path = directory / key
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf8")
     return source
@@ -77,7 +79,7 @@ def seed(folder):
 
     lib = Library(folder / "library")
     target = folder / "skills"
-    target.mkdir()
+    io_path(target).mkdir()
     root = lib.register("演练目录", target)
     _example(
         target / "retrospective",
@@ -257,8 +259,9 @@ class Demo(QDialog):
 
 def show_demo(parent=None):
     try:
-        with TemporaryDirectory(prefix="skill-team-demo-") as tmp:
-            dialog = Demo(parent, Path(tmp).resolve())
+        temp = io_path(Path(gettempdir()).resolve())
+        with TemporaryDirectory(prefix="skill-team-demo-", dir=temp) as tmp:
+            dialog = Demo(parent, clean_path(tmp))
             fit_to_screen(dialog)
             dialog.exec()
             dialog.deleteLater()

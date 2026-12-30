@@ -11,6 +11,8 @@ MAX_BUNDLE = 8 * 1024 * 1024
 MAX_REQUEST = 12 * 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 PREFIX = "/api/team/v1/"
+# Older clients reject any extra JSON keys. Request expanded version details explicitly.
+DETAIL_HEADER = "X-Skill-Manager-Evidence"
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 OPERATIONS = frozenset(
     "snapshot add_member member rotate audit history detail inspect download "

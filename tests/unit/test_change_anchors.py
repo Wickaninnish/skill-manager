@@ -1,12 +1,14 @@
 """First post-adoption skill use is verifiable without a redundant history pass."""
 
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
 
 from skill_manager.library import learning
 from skill_manager.library.availability import Snapshot
+from skill_manager.library.codex_history import collect as collect_history
 from skill_manager.library.experience import (
     CREATE,
     IMPROVE,
@@ -155,3 +157,56 @@ def test_warehouse_creation_does_not_give_installed_version_evidence(tmp_path, m
     assert store.anchor_change(lib, decision) == 0
     assert not folder.exists()
     assert not collect(lib, store, [task(folder, 1)])["1"].digest
+
+
+@pytest.mark.parametrize("mode", ["verified", "undo", "redo", "retired", "same_second", "weak"])
+def test_deferred_adoption_requires_unbroken_approval(tmp_path, monkeypatch, mode):
+    lib, store, folder, decision = apply_change(tmp_path, monkeypatch)
+    store.enable(True)
+    assert store.anchor_change(lib, decision) == 1
+
+    class Sessions:
+        def call(self, method, params):
+            if method == "thread/list":
+                return {
+                    "data": [
+                        dict(id=str(i), cwd=str(store.project), updatedAt=1020, source="cli")
+                        for i in range(4)
+                    ]
+                }
+            path = str(folder / "SKILL.md")
+            item = dict(
+                type="commandExecution", command=f'Get-Content "{path}"', status="completed"
+            )
+            if mode == "weak" and params["threadId"] == "3":
+                item = dict(
+                    type="userMessage", content=[dict(type="skill", path=path, name="brief")]
+                )
+            step = dict(
+                id="turn" + params["threadId"],
+                status="completed",
+                startedAt=1000 if mode == "same_second" and params["threadId"] == "3" else 1005,
+                completedAt=1010,
+                itemsView="full",
+                items=[item],
+            )
+            return {"data": [step]}
+
+    def batch(now):
+        fresh = Learning(lib.folder, store.project)
+        known = sources(lib.inventory(), lib.roots)
+        collect_history(
+            Sessions(), fresh, known, fresh.settings(), Event(), now=now, automatic=True
+        )
+        return {t.thread: t.evidence[0].digest for t in fresh.tasks()}
+
+    new = digest(folder)
+    assert batch(1300) == {"0": new, "1": new, "2": new}
+    if mode in ("undo", "redo"):
+        lib.restore(lib.history()[0]["id"])
+        if mode == "redo":
+            lib.restore(lib.history()[0]["id"])
+            assert digest(folder) == new
+    elif mode == "retired":
+        store.retire(decision)
+    assert batch(1400) == {"0": new, "1": new, "2": new, "3": new if mode == "verified" else ""}

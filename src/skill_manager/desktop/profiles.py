@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFileDialog, QSizePolicy
 
 from skill_manager.library.availability import Snapshot
+from skill_manager.library.paths import long_path
 from skill_manager.library.projects import Journal, overrides, verify
 
 from .codex import CodexProbe
@@ -246,7 +247,7 @@ class Projects(Panel):
     def open_saved(self, index):
         if index > 0 and not self.busy:
             project = self.path.itemData(index)
-            if not project.is_dir():
+            if not long_path(project).is_dir():
                 self.path.setCurrentIndex(0)
                 notice(self, "项目不可用，已保留当前方案", str(project))
                 return
@@ -309,7 +310,7 @@ class Projects(Panel):
         if mode != "load" and self.window.project != self.project:
             self.status.setText("项目已切换，请重新打开启动方案。")
             return
-        if not self.project.is_dir():
+        if not long_path(self.project).is_dir():
             self.base = Snapshot(warning="项目不可用，请重新选择工作目录", project=self.project)
             self.populate()
             notice(self, "项目不可用", str(self.project))
